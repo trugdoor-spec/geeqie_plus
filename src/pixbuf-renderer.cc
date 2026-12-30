@@ -31,6 +31,7 @@
 #include "misc.h"
 #include "options.h"
 #include "renderer-tiles.h"
+#include "slide-motion.h"
 #include "ui-misc.h"
 
 /* comment this out if not using this from within Geeqie
@@ -591,6 +592,9 @@ static void pixbuf_renderer_finalize(GObject *object)
 	pr_scroller_timer_set(pr, FALSE);
 
 	pr_source_tile_free_all(pr);
+
+	delete pr->motion_pacer;
+	delete pr->motion;
 }
 
 PixbufRenderer *pixbuf_renderer_new()
@@ -2924,6 +2928,48 @@ void pixbuf_renderer_set_post_process_func(PixbufRenderer *pr, const PixbufRende
 		}
 }
 
+static gboolean pr_motion_tick_cb(GtkWidget *widget, GdkFrameClock *clock, gpointer)
+{
+	auto *pr = PIXBUF_RENDERER(widget);
+
+	// During a transition the new image is unmapped until it is ready to appear.
+	if (!gtk_widget_get_mapped(widget) || !pr->pixbuf || pr->loading || !pr->complete ||
+	    !renderer_tiles_is_ready(pr->renderer)) return G_SOURCE_CONTINUE;
+
+	pr->motion->advance(gdk_frame_clock_get_frame_time(clock));
+	if (!pr->motion->paused && pr->motion_pacer->may_draw())
+		{
+		gtk_widget_queue_draw(widget);
+		pr->motion_pacer->frame_queued();
+		}
+	if (!pr->motion->finished()) return G_SOURCE_CONTINUE;
+
+	pr->motion_tick_id = 0;
+	return G_SOURCE_REMOVE;
+}
+
+void pixbuf_renderer_set_motion(PixbufRenderer *pr, const SlideMotion *motion)
+{
+	g_return_if_fail(IS_PIXBUF_RENDERER(pr));
+
+	if (!motion && !pr->motion) return;
+
+	if (pr->motion_tick_id)
+		{
+		gtk_widget_remove_tick_callback(GTK_WIDGET(pr), pr->motion_tick_id);
+		pr->motion_tick_id = 0;
+		}
+	delete pr->motion_pacer;
+	delete pr->motion;
+	pr->motion = motion ? new SlideMotion(*motion) : nullptr;
+	pr->motion_pacer = motion ? new SlideMotionPacer() : nullptr;
+	if (pr->motion && !pr->motion->finished())
+		{
+		pr->motion_tick_id = gtk_widget_add_tick_callback(GTK_WIDGET(pr), pr_motion_tick_cb, nullptr, nullptr);
+		}
+	gtk_widget_queue_draw(GTK_WIDGET(pr));
+}
+
 /**
  * @brief Move image data from source to pr, source is then set to NULL image
  */
@@ -2949,6 +2995,7 @@ void pixbuf_renderer_move(PixbufRenderer *pr, PixbufRenderer *source)
 	pr->mouse = source->mouse;
 	pr->loupe_enabled = source->loupe_enabled;
 	pr->slideshow_active = source->slideshow_active;
+	pixbuf_renderer_set_motion(pr, source->motion);
 
 	const ScrollReset scroll_reset = pr->scroll_reset;
 	pr->scroll_reset = ScrollReset::NOCHANGE;
@@ -2985,6 +3032,7 @@ void pixbuf_renderer_move(PixbufRenderer *pr, PixbufRenderer *source)
 	pr->scroll_reset = scroll_reset;
 
 	pixbuf_renderer_set_pixbuf(source, nullptr, source->zoom);
+	pixbuf_renderer_set_motion(source, nullptr);
 }
 
 void pixbuf_renderer_copy(PixbufRenderer *pr, PixbufRenderer *source)
@@ -3009,6 +3057,7 @@ void pixbuf_renderer_copy(PixbufRenderer *pr, PixbufRenderer *source)
 	pr->mouse = source->mouse;
 	pr->loupe_enabled = source->loupe_enabled;
 	pr->slideshow_active = source->slideshow_active;
+	pixbuf_renderer_set_motion(pr, source->motion);
 
 	const ScrollReset scroll_reset = pr->scroll_reset;
 	pr->scroll_reset = ScrollReset::NOCHANGE;

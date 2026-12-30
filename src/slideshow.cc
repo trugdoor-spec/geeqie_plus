@@ -35,6 +35,7 @@
 #include "options.h"
 #include "pixbuf-renderer.h"
 #include "renderer-tiles.h"
+#include "slide-motion.h"
 #include "view-file.h"
 
 namespace
@@ -67,6 +68,35 @@ void slideshow_transition_clear(SlideShow *ss)
 	ss->transition_image = nullptr;
 }
 
+/**
+ * @brief Give the slide that was just selected its zoom and pan
+ * @param same_image The image was already displayed, so it must not jump to a larger size
+ */
+void slideshow_motion_start(SlideShow *ss, bool same_image)
+{
+	auto *pr = PIXBUF_RENDERER(slideshow_visible_image(ss)->pr);
+	gboolean animations = TRUE;
+	g_object_get(gtk_widget_get_settings(GTK_WIDGET(pr)), "gtk-enable-animations", &animations, nullptr);
+	if (options->slideshow.motion == SLIDE_MOTION_NONE || !animations)
+		{
+		pixbuf_renderer_set_motion(pr, nullptr);
+		return;
+		}
+
+	// Cover both transitions of the slide and the polling between them, so
+	// that the image does not stop moving before it has disappeared.
+	gint64 milliseconds = (static_cast<gint64>(options->slideshow.delay) * 1000 / SLIDESHOW_SUBSECOND_PRECISION) + 250;
+	if (options->slideshow.transition != GTK_STACK_TRANSITION_TYPE_NONE)
+		{
+		milliseconds += 2 * std::clamp(options->slideshow.transition_duration, 50, 5000);
+		}
+
+	const auto mode = same_image ? SLIDE_MOTION_ZOOM_IN : static_cast<SlideMotionMode>(options->slideshow.motion);
+	auto motion = SlideMotion::create(mode, options->slideshow.motion_strength, options->slideshow.motion_pan, milliseconds * 1000);
+	motion.paused = ss->paused;
+	pixbuf_renderer_set_motion(pr, &motion);
+}
+
 } // namespace
 
 static void slideshow_timer_reset(SlideShow *ss);
@@ -79,6 +109,7 @@ SlideShow::~SlideShow()
 		{
 		if (!image) return;
 		PIXBUF_RENDERER(image->pr)->slideshow_active = FALSE;
+		pixbuf_renderer_set_motion(PIXBUF_RENDERER(image->pr), nullptr);
 		gtk_widget_queue_draw(image->pr);
 		};
 	clear_background(slideshow_visible_image(this));
@@ -192,6 +223,7 @@ static gboolean slideshow_step(SlideShow *ss, gboolean forward, gboolean automat
 	g_autoptr(GdkPaintable) outgoing = automatic && options->slideshow.transition != GTK_STACK_TRANSITION_TYPE_NONE
 	                               ? image_transition_capture(imd) : nullptr;
 
+	const FileDataRef previous(slideshow_get_fd(ss));
 	gint row = ss->list_done.front();
 
 	file_data_unref(ss->slide_fd);
@@ -234,6 +266,8 @@ static gboolean slideshow_step(SlideShow *ss, gboolean forward, gboolean automat
 			layout_image_set_index(ss->lw, row);
 			}
 		}
+
+	slideshow_motion_start(ss, slideshow_get_fd(ss) == *previous);
 
 	if (outgoing)
 		{
@@ -492,6 +526,7 @@ gboolean SlideShow::is_paused() const
 void SlideShow::pause_toggle()
 {
 	paused = !paused;
+	if (auto *motion = PIXBUF_RENDERER(slideshow_visible_image(this)->pr)->motion) motion->paused = paused;
 }
 
 void SlideShow::reverse_toggle()

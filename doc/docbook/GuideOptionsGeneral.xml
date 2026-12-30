@@ -227,6 +227,24 @@
           <para>Sets the transition duration, from 50 to 5000 milliseconds (default 300). Image loading and transitions extend the time between image changes. The outgoing view is retained in memory until the transition finishes.</para>
         </listitem>
       </varlistentry>
+      <varlistentry>
+        <term><guilabel>Motion</guilabel></term>
+        <listitem>
+          <para>Slowly zoom each image while it is displayed: None (the default), Zoom in, Zoom out, or Random, which chooses a direction for each image. The first image always zooms in when it is already displayed. The movement continues during transitions and stops while the slide show is paused. The edges of images that fill the view are slightly cropped. Motion is not used for stereo images, or when desktop animations are disabled.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><guilabel>Motion strength (percent)</guilabel></term>
+        <listitem>
+          <para>Sets the largest amount by which each image is enlarged, from 3 to 20 percent (default 8). Most of this is used during the normal display time; the rest keeps the image moving slowly if the next image takes longer to load.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><guilabel>Pan during motion</guilabel></term>
+        <listitem>
+          <para>Zoom towards or away from a random corner area instead of the center, so that the image also drifts.</para>
+        </listitem>
+      </varlistentry>
     </variablelist>
   </section>
   <section id="ImageLoadingandCaching">

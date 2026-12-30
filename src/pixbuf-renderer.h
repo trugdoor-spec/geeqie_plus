@@ -39,6 +39,8 @@
 
 struct GqColor;
 struct PixbufRenderer;
+struct SlideMotion;
+class SlideMotionPacer;
 
 /** @addtogroup rendering
  * @{
@@ -294,6 +296,9 @@ struct PixbufRenderer
 	gboolean birdseye_drag;
 	gboolean loupe_enabled;
 	gboolean slideshow_active;
+	SlideMotion *motion; /**< owned; nullptr unless a slideshow animates the image */
+	SlideMotionPacer *motion_pacer; /**< owned; exists together with motion */
+	guint motion_tick_id;
 
 	gint orientation;
 
@@ -405,6 +410,11 @@ gint pixbuf_renderer_get_tiles(PixbufRenderer *pr);
 
 void pixbuf_renderer_move(PixbufRenderer *pr, PixbufRenderer *source);
 void pixbuf_renderer_copy(PixbufRenderer *pr, PixbufRenderer *source);
+
+/** Animate the displayed image, starting when it is visible and completely rendered.
+ * @param motion Copied; nullptr returns to the still image
+ */
+void pixbuf_renderer_set_motion(PixbufRenderer *pr, const SlideMotion *motion);
 
 void pixbuf_renderer_area_changed(PixbufRenderer *pr, GdkRectangle area);
 

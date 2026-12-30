@@ -33,6 +33,7 @@
 #include "pixbuf-renderer.h"
 #include "print.h"
 #include "rcfile.h"
+#include "slide-motion.h"
 #include "ui-fileops.h"
 
 namespace
@@ -249,6 +250,9 @@ ConfOptions *conf_options_new()
 	options->slideshow.blurred_background = FALSE;
 	options->slideshow.transition = 0;
 	options->slideshow.transition_duration = 300;
+	options->slideshow.motion = SLIDE_MOTION_NONE;
+	options->slideshow.motion_strength = 8;
+	options->slideshow.motion_pan = TRUE;
 
 	options->thumbnails.cache_into_dirs = FALSE;
 	options->thumbnails.enable_caching = TRUE;

@@ -77,6 +77,7 @@
 #include "pixbuf-util.h"
 #include "rcfile.h"
 #include "search.h"
+#include "slide-motion.h"
 #include "slideshow.h"
 #if HAVE_SPELL
 #  include "spell.h"
@@ -2345,6 +2346,32 @@ static void config_tab_general(GtkWidget *notebook, ConfOptions *c_options)
 		}), &c_options->slideshow.transition);
 	gtk_widget_set_tooltip_text(transition,
 	                            _("Animate automatic slide changes after the next image is ready. Paired directions alternate between slides. Manual navigation cancels the transition."));
+
+	const gchar *motions[] = { _("None"), _("Zoom in"), _("Zoom out"), _("Random"), nullptr };
+	static_assert(G_N_ELEMENTS(motions) == SLIDE_MOTION_RANDOM + 2);
+	hbox = pref_box_new(group, FALSE, GTK_ORIENTATION_HORIZONTAL, PREF_PAD_SPACE);
+	pref_label_new(hbox, _("Motion:"));
+	auto *motion = gtk_drop_down_new_from_strings(motions);
+	c_options->slideshow.motion = options->slideshow.motion;
+	gtk_drop_down_set_selected(GTK_DROP_DOWN(motion), options->slideshow.motion);
+	gtk_box_append(GTK_BOX(hbox), motion);
+	gtk_widget_set_tooltip_text(motion, _("Slowly zoom each image while it is displayed. Random chooses between zooming in and out."));
+	auto *strength = pref_spin_new_int(group, _("Motion strength (percent):"), nullptr,
+	                                   SLIDE_MOTION_STRENGTH_MIN, SLIDE_MOTION_STRENGTH_MAX, 1,
+	                                   options->slideshow.motion_strength, &c_options->slideshow.motion_strength);
+	auto *motion_pan = pref_checkbox_new_int(group, _("Pan during motion"),
+	                                         options->slideshow.motion_pan, &c_options->slideshow.motion_pan);
+	gtk_widget_set_sensitive(strength, options->slideshow.motion != SLIDE_MOTION_NONE);
+	gtk_widget_set_sensitive(motion_pan, options->slideshow.motion != SLIDE_MOTION_NONE);
+	g_object_set_data(G_OBJECT(motion), "strength-widget", strength);
+	g_object_set_data(G_OBJECT(motion), "pan-widget", motion_pan);
+	g_signal_connect(motion, "notify::selected", G_CALLBACK(+[](GObject *object, GParamSpec *, gpointer data)
+		{
+		auto *value = static_cast<gint *>(data);
+		*value = gtk_drop_down_get_selected(GTK_DROP_DOWN(object));
+		gtk_widget_set_sensitive(GTK_WIDGET(g_object_get_data(object, "strength-widget")), *value != SLIDE_MOTION_NONE);
+		gtk_widget_set_sensitive(GTK_WIDGET(g_object_get_data(object, "pan-widget")), *value != SLIDE_MOTION_NONE);
+		}), &c_options->slideshow.motion);
 
 	pref_spacer(group, PREF_PAD_GROUP);
 

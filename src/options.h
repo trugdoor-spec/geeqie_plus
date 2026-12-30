@@ -289,6 +289,9 @@ struct ConfOptions
 		gboolean blurred_background;
 		gint transition; /**< GtkStackTransitionType */
 		gint transition_duration; /**< milliseconds */
+		gint motion; /**< SlideMotionMode */
+		gint motion_strength; /**< percent */
+		gboolean motion_pan;
 	} slideshow;
 
 	/* fullscreen */

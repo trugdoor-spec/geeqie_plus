@@ -53,6 +53,7 @@
 #include "metadata.h"
 #include "options.h"
 #include "pixbuf-renderer.h"
+#include "slide-motion.h"
 #include "slideshow.h"
 #include "ui-fileops.h"
 #include "ui-utildlg.h"
@@ -578,6 +579,9 @@ static void write_global_attributes(const ConfOptions *options, RcString &rc)
 	WRITE_NL(); WRITE_BOOL(*options, slideshow.blurred_background);
 	WRITE_NL(); WRITE_INT(*options, slideshow.transition);
 	WRITE_NL(); WRITE_INT(*options, slideshow.transition_duration);
+	WRITE_NL(); WRITE_INT(*options, slideshow.motion);
+	WRITE_NL(); WRITE_INT(*options, slideshow.motion_strength);
+	WRITE_NL(); WRITE_BOOL(*options, slideshow.motion_pan);
 
 	/* Collection Options */
 	WRITE_NL(); WRITE_BOOL(*options, collections.rectangular_selection);
@@ -1109,6 +1113,9 @@ static gboolean load_global_params(const gchar **attribute_names, const gchar **
 			}
 		if (READ_INT_CLAMP_FULL("slideshow.crossfade_duration", options->slideshow.transition_duration, 50, 5000)) continue;
 		if (READ_INT_CLAMP(*options, slideshow.transition_duration, 50, 5000)) continue;
+		if (READ_INT_CLAMP(*options, slideshow.motion, SLIDE_MOTION_NONE, SLIDE_MOTION_RANDOM)) continue;
+		if (READ_INT_CLAMP(*options, slideshow.motion_strength, SLIDE_MOTION_STRENGTH_MIN, SLIDE_MOTION_STRENGTH_MAX)) continue;
+		if (READ_BOOL(*options, slideshow.motion_pan)) continue;
 
 		/* Collection options */
 		if (READ_BOOL(*options, collections.rectangular_selection)) continue;

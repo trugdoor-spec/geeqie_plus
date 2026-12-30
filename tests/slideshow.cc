@@ -2,6 +2,8 @@
 
 #include "slideshow.h"
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <string>
 
@@ -24,6 +26,7 @@
 #include "options.h"
 #include "pixbuf-renderer.h"
 #include "renderer-tiles.h"
+#include "slide-motion.h"
 #include "view-file.h"
 
 namespace
@@ -238,6 +241,153 @@ TEST_F(SlideshowTransitions, BlurredBackgroundOnlyAffectsUnusedSpaceDuringSlides
 	delete ss;
 	EXPECT_FALSE(pr->slideshow_active);
 	EXPECT_EQ(view_pixel(2, 50), solid);
+}
+
+TEST(SlideMotionTest, MovesSteadilyThenSlowsDown)
+{
+	auto motion = SlideMotion::create(SLIDE_MOTION_ZOOM_IN, 10, false, 1000);
+	EXPECT_DOUBLE_EQ(motion.anchor_x, 0.5);
+	EXPECT_DOUBLE_EQ(motion.anchor_y, 0.5);
+	EXPECT_DOUBLE_EQ(motion.scale(), 1.0);
+	motion.advance(5000);
+	EXPECT_DOUBLE_EQ(motion.scale(), 1.0) << "The first frame only starts the clock";
+	motion.advance(5400);
+	EXPECT_NEAR(motion.scale(), 1.03, 1e-9);
+	motion.paused = true;
+	motion.advance(5900);
+	EXPECT_NEAR(motion.scale(), 1.03, 1e-9);
+	motion.paused = false;
+	motion.advance(6300);
+	EXPECT_NEAR(motion.scale(), 1.06, 1e-9) << "Time spent paused must not be caught up";
+	motion.advance(6500);
+	EXPECT_NEAR(motion.scale(), 1.075, 1e-9);
+	EXPECT_FALSE(motion.finished());
+	// The image is still visible if the next one loads slowly.
+	motion.advance(6501);
+	EXPECT_NEAR(motion.scale() - 1.075, 0.000075, 1e-6) << "No abrupt change of speed";
+	const double late = motion.scale();
+	motion.advance(6900);
+	EXPECT_GT(motion.scale(), late + 0.005);
+	EXPECT_LT(motion.scale(), 1.10);
+	motion.advance(100000);
+	EXPECT_NEAR(motion.scale(), 1.10, 1e-4);
+	EXPECT_TRUE(motion.finished());
+}
+
+TEST(SlideMotionTest, FramesLeaveTimeForBackgroundWork)
+{
+	auto *context = g_main_context_default();
+	while (g_main_context_iteration(context, FALSE)) {}
+
+	SlideMotionPacer pacer;
+	EXPECT_TRUE(pacer.may_draw());
+
+	bool worked = false;
+	g_idle_add_full(G_PRIORITY_LOW, [](gpointer data) -> gboolean
+		{
+		*static_cast<bool *>(data) = true;
+		return G_SOURCE_REMOVE;
+		}, &worked, nullptr);
+	pacer.frame_queued();
+	EXPECT_FALSE(pacer.may_draw());
+	while (!pacer.may_draw()) g_main_context_iteration(context, TRUE);
+	EXPECT_TRUE(worked) << "Low priority work must run before the next frame";
+
+	// Work that never finishes must not stop the animation either.
+	const guint busy = g_idle_add([](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr);
+	pacer.frame_queued();
+	const gint64 start = g_get_monotonic_time();
+	while (!pacer.may_draw() && g_get_monotonic_time() - start < G_USEC_PER_SEC) g_main_context_iteration(context, FALSE);
+	EXPECT_TRUE(pacer.may_draw());
+	EXPECT_GE(g_get_monotonic_time() - start, 40000);
+	g_source_remove(busy);
+}
+
+TEST(SlideMotionTest, NeverUncoversBackground)
+{
+	bool zoomed_in = false;
+	bool zoomed_out = false;
+	for (int i = 0; i < 100; ++i)
+		{
+		auto motion = SlideMotion::create(SLIDE_MOTION_RANDOM, 1000, true, 1000);
+		(motion.scale_to > motion.scale_from ? zoomed_in : zoomed_out) = true;
+		EXPECT_DOUBLE_EQ(std::min(motion.scale_from, motion.scale_to), 1.0);
+		EXPECT_NEAR(std::max(motion.scale_from, motion.scale_to), 1.2, 1e-9) << "Strength must be limited";
+		for (const double anchor : {motion.anchor_x, motion.anchor_y})
+			{
+			EXPECT_GE(anchor, 0.0);
+			EXPECT_LE(anchor, 1.0);
+			EXPECT_GT(std::abs(anchor - 0.5), 0.2);
+			}
+		}
+	EXPECT_TRUE(zoomed_in);
+	EXPECT_TRUE(zoomed_out);
+}
+
+TEST_F(SlideshowTransitions, MotionIsOffByDefault)
+{
+	static const ConfOptions *defaults = conf_options_new();
+	EXPECT_EQ(defaults->slideshow.motion, SLIDE_MOTION_NONE);
+	options->slideshow.motion = SLIDE_MOTION_NONE;
+	ASSERT_NO_FATAL_FAILURE(start_show());
+	EXPECT_EQ(pr->motion, nullptr);
+}
+
+TEST_F(SlideshowTransitions, MotionScalesImageOverStillBackground)
+{
+	options->slideshow.motion = SLIDE_MOTION_ZOOM_IN;
+	options->slideshow.motion_strength = 20;
+	options->slideshow.motion_pan = FALSE;
+	ASSERT_NO_FATAL_FAILURE(start_show());
+	ss->pause_toggle();
+	image_zoom_set(imd, 0.0);
+	ASSERT_TRUE(wait_until([this]() { return ready(); }));
+	ASSERT_NE(pr->motion, nullptr);
+	EXPECT_TRUE(pr->motion->paused);
+
+	// The 120x80 image starts at y=10, and at y=2 when it is enlarged by 20%.
+	pr->motion->elapsed = 0;
+	const guint32 background = view_pixel(60, 5);
+	EXPECT_NE(background, 0xffff0000U);
+	EXPECT_EQ(view_pixel(), 0xffff0000U);
+	pr->motion->elapsed = pr->motion->duration * 4;
+	gtk_widget_queue_draw(GTK_WIDGET(pr));
+	EXPECT_TRUE(wait_until([this]() { return view_pixel(60, 5) == 0xffff0000U; }));
+	EXPECT_EQ(view_pixel(60, 0), background);
+
+	delete ss;
+	EXPECT_EQ(pr->motion, nullptr);
+	EXPECT_TRUE(wait_until([this, background]() { return view_pixel(60, 5) == background; }));
+}
+
+TEST_F(SlideshowTransitions, MotionRunsAndPausesWithSlideshow)
+{
+	options->slideshow.motion = SLIDE_MOTION_ZOOM_IN;
+	ASSERT_NO_FATAL_FAILURE(start_show());
+	options->slideshow.delay = 100;
+	ss->next();
+	ASSERT_NE(pr->motion, nullptr);
+	ASSERT_TRUE(wait_until([this]() { return pr->motion->elapsed > 0; }));
+	ss->pause_toggle();
+	const gint64 elapsed = pr->motion->elapsed;
+	wait_until([]() { return false; }, 100000);
+	EXPECT_EQ(pr->motion->elapsed, elapsed);
+	ss->pause_toggle();
+	EXPECT_TRUE(wait_until([this, elapsed]() { return pr->motion->elapsed > elapsed; }));
+}
+
+TEST_F(SlideshowTransitions, OutgoingImageKeepsMovingDuringTransition)
+{
+	options->slideshow.motion = SLIDE_MOTION_ZOOM_IN;
+	options->slideshow.transition_duration = 1000;
+	ASSERT_NO_FATAL_FAILURE(start_show());
+	ASSERT_TRUE(wait_until([this]() { return gtk_stack_get_transition_running(GTK_STACK(imd->view)); }));
+	auto *paintable = gtk_picture_get_paintable(GTK_PICTURE(imd->outgoing[imd->outgoing_index]));
+	ASSERT_NE(paintable, nullptr);
+	int frames = 0;
+	g_signal_connect_swapped(paintable, "invalidate-contents", G_CALLBACK(+[](int *count) { ++*count; }), &frames);
+	EXPECT_TRUE(wait_until([&frames]() { return frames >= 3; }, 900000));
+	g_signal_handlers_disconnect_by_data(paintable, &frames);
 }
 
 TEST_F(SlideshowTransitions, ReversingPreservesPauseAndChangesAutomaticDirection)

@@ -32,6 +32,7 @@
 
 struct PixbufRenderer;
 struct RendererFuncs;
+struct SlideMotion;
 
 /** @addtogroup rendering
  * @{
@@ -53,6 +54,10 @@ GdkTexture *renderer_tiles_surface_to_texture(cairo_surface_t *surface);
  * mutable tile storage must not be shared with those retained textures.
  */
 void renderer_tiles_snapshot(RendererFuncs *renderer, GtkSnapshot *snapshot, double display_scale);
+/** Capture the completed image so that it can keep moving after being replaced.
+ * @return Owned paintable that retains only immutable textures and render nodes
+ */
+GdkPaintable *renderer_tiles_capture_motion(RendererFuncs *renderer, const SlideMotion &motion, gint width, gint height);
 
 /** @} */
 

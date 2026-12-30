@@ -37,6 +37,7 @@
 
 #include "options.h"
 #include "pixbuf-renderer.h"
+#include "slide-motion.h"
 
 /* comment this out if not using this from within Geeqie
  * defining GQ_BUILD does these things:
@@ -2061,6 +2062,78 @@ void rt_snapshot_background(RendererTiles *rt, GtkSnapshot *snapshot, const grap
 	gtk_snapshot_pop(snapshot);
 }
 
+graphene_rect_t rt_image_bounds(const RendererTiles *rt)
+{
+	graphene_rect_t image;
+	graphene_rect_init(&image, rt->pr->x_offset + rt->stereo_off_x,
+	                   rt->pr->y_offset + rt->stereo_off_y, rt->pr->vis_width, rt->pr->vis_height);
+	return image;
+}
+
+/** @param join_tiles Draw one texture, so that scaling cannot open seams between tiles */
+void rt_snapshot_image(RendererTiles *rt, GtkSnapshot *snapshot, const graphene_rect_t &image, bool join_tiles)
+{
+	graphene_rect_t bounds;
+	gtk_snapshot_push_clip(snapshot, &image);
+	if (rt_texture_scaling_available(rt))
+		{
+		graphene_rect_init(&bounds, rt->pr->x_offset - rt->pr->x_scroll,
+		                   rt->pr->y_offset - rt->pr->y_scroll, rt->pr->width, rt->pr->height);
+		gtk_snapshot_append_scaled_texture(snapshot, rt_source_texture(rt),
+		                                   rt_zoom_quality(rt->pr) == GDK_INTERP_NEAREST ? GSK_SCALING_FILTER_NEAREST : GSK_SCALING_FILTER_LINEAR,
+		                                   &bounds);
+		}
+	else if (join_tiles)
+		{
+		if (auto *texture = rt_composite_texture(rt))
+			{
+			gtk_snapshot_append_texture(snapshot, texture, &image);
+			}
+		}
+	else
+		{
+		// Edge tile surfaces include padding beyond the actual image.
+		graphene_rect_init(&bounds, rt->pr->x_offset - rt->x_scroll + rt->stereo_off_x,
+		                   rt->pr->y_offset - rt->y_scroll + rt->stereo_off_y,
+		                   rt->pr->width, rt->pr->height);
+		gtk_snapshot_push_clip(snapshot, &bounds);
+		for (GList *work = (rt->pr->pixbuf || rt->pr->source_tiles_enabled) ? rt->tiles : nullptr; work; work = work->next)
+			{
+			auto *it = static_cast<ImageTile *>(work->data);
+			if (!it->surface_valid || !rt_tile_is_visible(rt, it)) continue;
+			if (!it->texture)
+				{
+				it->texture = renderer_tiles_surface_to_texture(it->surface);
+				}
+			if (!it->texture) continue;
+			graphene_rect_init(&bounds, rt->pr->x_offset + it->x - rt->x_scroll + rt->stereo_off_x,
+			                   rt->pr->y_offset + it->y - rt->y_scroll + rt->stereo_off_y,
+			                   static_cast<float>(gdk_texture_get_width(it->texture)) / rt_tile_scale(rt),
+			                   static_cast<float>(gdk_texture_get_height(it->texture)) / rt_tile_scale(rt));
+			gtk_snapshot_append_texture(snapshot, it->texture, &bounds);
+			}
+		gtk_snapshot_pop(snapshot);
+		}
+	gtk_snapshot_pop(snapshot);
+}
+
+void rt_snapshot_overlays(RendererTiles *rt, GtkSnapshot *snapshot)
+{
+	graphene_rect_t bounds;
+	for (GList *work = rt->overlay_list; work; work = work->next)
+		{
+		auto *od = static_cast<OverlayData *>(work->data);
+		GdkRectangle rect = rt_overlay_get_position(rt, od);
+		const int scale = (od->flags & OVL_DEVICE_SCALE) ? gtk_widget_get_scale_factor(GTK_WIDGET(rt->pr)) : 1;
+		GdkTexture *overlay = pixbuf_to_texture(od->pixbuf);
+		graphene_rect_init(&bounds, rect.x, rect.y,
+		                   static_cast<float>(gdk_texture_get_width(overlay)) / scale,
+		                   static_cast<float>(gdk_texture_get_height(overlay)) / scale);
+		gtk_snapshot_append_texture(snapshot, overlay, &bounds);
+		g_object_unref(overlay);
+		}
+}
+
 void rt_snapshot_scaled(void *data, GtkSnapshot *snapshot, double display_scale, bool fast_preview)
 {
 	auto rt = static_cast<RendererTiles *>(data);
@@ -2072,9 +2145,6 @@ void rt_snapshot_scaled(void *data, GtkSnapshot *snapshot, double display_scale,
 		rt_queue(rt, 0, 0, rt->pr->width, rt->pr->height, true, TileRender::ALL, TRUE, false);
 		}
 
-
-
-	graphene_rect_t bounds;
 	const bool waiting_for_pixels = rt->image_node && rt->pr->loading && !rt->pr->pixbuf;
 	const bool pending_color_pass = !fast_preview && rt->pr->post_process_slow && !rt->pr->loading && !g_queue_is_empty(&rt->draw_queue_2pass);
 	if (waiting_for_pixels || (!rt_texture_scaling_available(rt) && rt->preserve_image &&
@@ -2123,50 +2193,11 @@ void rt_snapshot_scaled(void *data, GtkSnapshot *snapshot, double display_scale,
 		GdkRGBA color = {rt->pr->color.red, rt->pr->color.green, rt->pr->color.blue, 1.0};
 		gtk_snapshot_append_color(image_snapshot, &color, &viewport);
 		rt_snapshot_background(rt, image_snapshot, viewport);
-		graphene_rect_t image;
-		graphene_rect_init(&image, rt->pr->x_offset + rt->stereo_off_x,
-		                   rt->pr->y_offset + rt->stereo_off_y, rt->pr->vis_width, rt->pr->vis_height);
-		gtk_snapshot_push_clip(image_snapshot, &image);
-		if (rt_texture_scaling_available(rt))
-			{
-			graphene_rect_init(&bounds, rt->pr->x_offset - rt->pr->x_scroll,
-			                   rt->pr->y_offset - rt->pr->y_scroll, rt->pr->width, rt->pr->height);
-			gtk_snapshot_append_scaled_texture(image_snapshot, rt_source_texture(rt),
-			                                   rt_zoom_quality(rt->pr) == GDK_INTERP_NEAREST ? GSK_SCALING_FILTER_NEAREST : GSK_SCALING_FILTER_LINEAR,
-			                                   &bounds);
-			}
-		else if (display_scale != std::floor(display_scale))
-			{
-			if (auto *texture = rt_composite_texture(rt))
-				{
-				gtk_snapshot_append_texture(image_snapshot, texture, &image);
-				}
-			}
-		else
-			{
-			// Edge tile surfaces include padding beyond the actual image.
-			graphene_rect_init(&bounds, rt->pr->x_offset - rt->x_scroll + rt->stereo_off_x,
-			                   rt->pr->y_offset - rt->y_scroll + rt->stereo_off_y,
-			                   rt->pr->width, rt->pr->height);
-			gtk_snapshot_push_clip(image_snapshot, &bounds);
-			for (GList *work = (rt->pr->pixbuf || rt->pr->source_tiles_enabled) ? rt->tiles : nullptr; work; work = work->next)
-				{
-				auto *it = static_cast<ImageTile *>(work->data);
-				if (!it->surface_valid || !rt_tile_is_visible(rt, it)) continue;
-				if (!it->texture)
-					{
-					it->texture = renderer_tiles_surface_to_texture(it->surface);
-					}
-				if (!it->texture) continue;
-				graphene_rect_init(&bounds, rt->pr->x_offset + it->x - rt->x_scroll + rt->stereo_off_x,
-				                   rt->pr->y_offset + it->y - rt->y_scroll + rt->stereo_off_y,
-				                   static_cast<float>(gdk_texture_get_width(it->texture)) / rt_tile_scale(rt),
-				                   static_cast<float>(gdk_texture_get_height(it->texture)) / rt_tile_scale(rt));
-				gtk_snapshot_append_texture(image_snapshot, it->texture, &bounds);
-				}
-			gtk_snapshot_pop(image_snapshot);
-			}
-		gtk_snapshot_pop(image_snapshot);
+		const graphene_rect_t image = rt_image_bounds(rt);
+		const SlideMotion *motion = rt->pr->stereo_mode ? nullptr : rt->pr->motion;
+		if (motion) motion->save_and_apply(image_snapshot, image);
+		rt_snapshot_image(rt, image_snapshot, image, motion || display_scale != std::floor(display_scale));
+		if (motion) gtk_snapshot_restore(image_snapshot);
 		gtk_snapshot_pop(image_snapshot);
 
 		GskRenderNode *node = gtk_snapshot_free_to_node(image_snapshot);
@@ -2182,18 +2213,7 @@ void rt_snapshot_scaled(void *data, GtkSnapshot *snapshot, double display_scale,
 		if (node) gtk_snapshot_append_node(snapshot, node);
 		}
 
-	for (GList *work = rt->overlay_list; work; work = work->next)
-		{
-		auto *od = static_cast<OverlayData *>(work->data);
-		GdkRectangle rect = rt_overlay_get_position(rt, od);
-		const int scale = (od->flags & OVL_DEVICE_SCALE) ? gtk_widget_get_scale_factor(GTK_WIDGET(rt->pr)) : 1;
-		GdkTexture *overlay = pixbuf_to_texture(od->pixbuf);
-		graphene_rect_init(&bounds, rect.x, rect.y,
-		                   static_cast<float>(gdk_texture_get_width(overlay)) / scale,
-		                   static_cast<float>(gdk_texture_get_height(overlay)) / scale);
-		gtk_snapshot_append_texture(snapshot, overlay, &bounds);
-		g_object_unref(overlay);
-		}
+	rt_snapshot_overlays(rt, snapshot);
 }
 
 void rt_snapshot(void *data, GtkSnapshot *snapshot)
@@ -2209,6 +2229,27 @@ void rt_snapshot(void *data, GtkSnapshot *snapshot)
 void renderer_tiles_snapshot(RendererFuncs *renderer, GtkSnapshot *snapshot, double display_scale)
 {
 	rt_snapshot_scaled(renderer, snapshot, display_scale);
+}
+
+GdkPaintable *renderer_tiles_capture_motion(RendererFuncs *renderer, const SlideMotion &motion, gint width, gint height)
+{
+	auto *rt = reinterpret_cast<RendererTiles *>(renderer);
+	graphene_rect_t viewport;
+	graphene_rect_init(&viewport, 0, 0, rt->pr->viewport_width, rt->pr->viewport_height);
+	const GdkRGBA color = {rt->pr->color.red, rt->pr->color.green, rt->pr->color.blue, 1.0};
+	auto *background = gtk_snapshot_new();
+	gtk_snapshot_append_color(background, &color, &viewport);
+	rt_snapshot_background(rt, background, viewport);
+
+	const graphene_rect_t bounds = rt_image_bounds(rt);
+	auto *image = gtk_snapshot_new();
+	rt_snapshot_image(rt, image, bounds, true);
+
+	auto *overlay = gtk_snapshot_new();
+	rt_snapshot_overlays(rt, overlay);
+
+	return slide_motion_paintable_new(gtk_snapshot_free_to_node(background), gtk_snapshot_free_to_node(image),
+	                                  gtk_snapshot_free_to_node(overlay), bounds, motion, width, height);
 }
 
 gboolean renderer_tiles_is_ready(RendererFuncs *renderer)

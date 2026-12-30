@@ -49,6 +49,7 @@
 #include "pixbuf-renderer.h"
 #include "pixbuf-util.h"
 #include "renderer-tiles.h"
+#include "slide-motion.h"
 #include "ui-fileops.h"
 #include "ui-utildlg.h"
 #include "video-player.h"
@@ -2508,6 +2509,11 @@ static gboolean image_transition_ready(ImageWindow *imd)
 GdkPaintable *image_transition_capture(ImageWindow *imd)
 {
 	if (!gtk_widget_get_mapped(imd->pr) || !image_transition_ready(imd)) return nullptr;
+	if (auto *pr = PIXBUF_RENDERER(imd->pr); pr->motion && !pr->stereo_mode)
+		{
+		return renderer_tiles_capture_motion(pr->renderer, *pr->motion,
+		                                     gtk_widget_get_width(imd->pr), gtk_widget_get_height(imd->pr));
+		}
 	auto *snapshot = gtk_snapshot_new();
 	// Snapshot the completed tiles directly; the widget's cached frame can still
 	// contain the last progressive update rather than the final image.
@@ -2556,6 +2562,7 @@ void image_transition_from(ImageWindow *imd, GdkPaintable *outgoing, GtkStackTra
 	imd->transition_duration = duration;
 	imd->transition_pending = TRUE;
 	gtk_picture_set_paintable(GTK_PICTURE(imd->outgoing[imd->outgoing_index]), outgoing);
+	slide_motion_picture_animate(GTK_PICTURE(imd->outgoing[imd->outgoing_index]));
 	gtk_stack_set_visible_child(GTK_STACK(imd->view), imd->outgoing[imd->outgoing_index]);
 	imd->transition_source = g_timeout_add(25, image_transition_ready_cb, imd);
 }
