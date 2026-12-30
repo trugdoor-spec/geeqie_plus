@@ -457,12 +457,15 @@ class FileData::FileList
 		{
 			return method == other.method
 			    && ascending == other.ascending
-			    && case_sensitive == other.case_sensitive;
+			    && case_sensitive == other.case_sensitive
+			    && random_seed == other.random_seed;
 		}
 
 		SortType method = SORT_NONE;
 		gboolean ascending = TRUE;
 		gboolean case_sensitive = TRUE;
+		/** Selects the SORT_RANDOM order; the same seed always gives the same order. */
+		guint32 random_seed = 0;
 	};
 
 	static gint sort_compare_filedata(const FileData *fa, const FileData *fb, SortSettings *settings);

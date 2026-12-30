@@ -19,7 +19,8 @@ enum SortType : gint {
 	SORT_EXIFTIMEDIGITIZED,
 	SORT_RATING,
 	SORT_CLASS,
-	SORT_MEDIA_TIME
+	SORT_MEDIA_TIME,
+	SORT_RANDOM
 };
 
 const gchar *sort_type_get_text(SortType method);

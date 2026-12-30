@@ -54,6 +54,23 @@
 namespace
 {
 
+/**
+ * @brief Position of a file in the random order selected by seed
+ *
+ * Deriving the position from the path keeps the order stable when a folder is
+ * refreshed, and lets new files be inserted without moving the others.
+ */
+guint64 random_sort_key(const FileData *fd, guint32 seed)
+{
+	guint64 key = (static_cast<guint64>(seed) << 32) | g_str_hash(fd->original_path);
+
+	// SplitMix64 finalizer: similar paths must not get similar keys.
+	key += G_GUINT64_CONSTANT(0x9e3779b97f4a7c15);
+	key = (key ^ (key >> 30)) * G_GUINT64_CONSTANT(0xbf58476d1ce4e5b9);
+	key = (key ^ (key >> 27)) * G_GUINT64_CONSTANT(0x94d049bb133111eb);
+	return key ^ (key >> 31);
+}
+
 bool file_data_is_metadata_sidecar(const FileData *fd)
 {
 	return g_ascii_strcasecmp(fd->extension, ".xmp") == 0 || g_ascii_strcasecmp(fd->extension, ".pp3") == 0 ||
@@ -459,6 +476,15 @@ gint FileData::FileList::sort_compare_filedata(
 			if (fa->format_class > fb->format_class) return 1;
 			/* fall back to name */
 			break;
+		case SORT_RANDOM:
+			{
+			const guint64 key_a = random_sort_key(fa, settings->random_seed);
+			const guint64 key_b = random_sort_key(fb, settings->random_seed);
+			if (key_a < key_b) return -1;
+			if (key_a > key_b) return 1;
+			/* fall back to name */
+			break;
+			}
 		case SORT_NUMBER:
 			if (settings->case_sensitive)
 				{

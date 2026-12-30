@@ -25,7 +25,9 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 #include <glib.h>
 
@@ -290,6 +292,52 @@ TEST_F(FileDataSortTest, CaseSensitivity)
 	EXPECT_GT(sort_compare_filedata(fd_upper_1, fd_lower_10, &sort_by_name_with_case), 0);
 	EXPECT_LT(sort_compare_filedata(fd_upper_1, fd_lower_10, &sort_by_number_without_case), 0);
 	EXPECT_LT(sort_compare_filedata(fd_upper_1, fd_lower_10, &sort_by_number_with_case), 0);
+}
+
+TEST_F(FileDataSortTest, RandomSort)
+{
+	using SortSettings = FileData::FileList::SortSettings;
+
+	constexpr int file_count = 50;
+	std::vector<FileDataRef> files;
+	GList *list = nullptr;
+	for (int i = 0; i < file_count; i++)
+		{
+		const std::string path = "/noexist/noexist/image_" + std::to_string(100 + i) + ".jpg";
+		files.push_back(FileData::new_simple(path.c_str(), &context));
+		list = g_list_append(list, static_cast<FileData *>(files.back()));
+		}
+
+	const auto sorted = [&list](SortSettings settings)
+	{
+		list = FileData::FileList::sort(list, settings);
+		std::vector<std::string> paths;
+		for (GList *work = list; work; work = work->next)
+			paths.emplace_back(static_cast<FileData *>(work->data)->path);
+		return paths;
+	};
+
+	const auto by_name = sorted(default_sort);
+	const auto first = sorted({SORT_RANDOM, TRUE, TRUE, 1});
+	const auto second = sorted({SORT_RANDOM, TRUE, TRUE, 2});
+
+	// Every file is still present, in a new order that depends on the seed.
+	EXPECT_THAT(first, t::UnorderedElementsAreArray(by_name));
+	EXPECT_NE(first, by_name);
+	EXPECT_NE(first, second);
+
+	// The same seed gives the same order, whatever the order was before.
+	EXPECT_EQ(sorted({SORT_RANDOM, TRUE, TRUE, 1}), first);
+
+	// Descending order is the exact reverse.
+	const auto reversed = sorted({SORT_RANDOM, FALSE, TRUE, 1});
+	EXPECT_TRUE(std::equal(first.cbegin(), first.cend(), reversed.crbegin(), reversed.crend()));
+
+	// A new seed must count as a change, or choosing Random again does nothing.
+	SortSettings settings{SORT_RANDOM, TRUE, TRUE, 1};
+	EXPECT_FALSE((settings == SortSettings{SORT_RANDOM, TRUE, TRUE, 2}));
+
+	g_list_free(list);
 }
 
 }  // anonymous namespace

@@ -251,7 +251,7 @@ LayoutOptions init_layout_options(const gchar **attribute_names, const gchar **a
 
 	lop.dir_view_list_sort = { SORT_NAME, TRUE, TRUE };
 	lop.dir_view_type = DIRVIEW_LIST;
-	lop.file_view_list_sort = { SORT_NAME, TRUE, TRUE };
+	lop.file_view_list_sort = { SORT_NAME, TRUE, TRUE, g_random_int() };
 	lop.file_view_type = FILEVIEW_LIST;
 	lop.float_window.rect = {0, 0, 260, 450};
 	lop.float_window.vdivider_pos = 200;
@@ -845,6 +845,8 @@ static void layout_sort_method_change_state_cb(GSimpleAction *action, GVariant *
 
 	auto sort = lw->options.file_view_list_sort;
 	sort.method = static_cast<SortType>(g_variant_get_int32(state));
+	// Choosing Random again reshuffles the files.
+	if (sort.method == SORT_RANDOM) sort.random_seed = g_random_int();
 
 	if (sort_type_requires_metadata(sort.method))
 		{
@@ -904,7 +906,7 @@ static GtkWidget *layout_sort_popover_new(LayoutWindow *lw)
 	g_autoptr(GMenu) options_section = g_menu_new();
 
 	for (const SortType sort_type : { SORT_NAME, SORT_NUMBER, SORT_TIME, SORT_CTIME, SORT_EXIFTIME,
-	                                  SORT_EXIFTIMEDIGITIZED, SORT_MEDIA_TIME, SORT_SIZE, SORT_RATING, SORT_CLASS })
+	                                  SORT_EXIFTIMEDIGITIZED, SORT_MEDIA_TIME, SORT_SIZE, SORT_RATING, SORT_CLASS, SORT_RANDOM })
 		{
 		layout_sort_popover_append_method_item(sort_section, sort_type);
 		}

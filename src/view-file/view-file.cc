@@ -1473,6 +1473,8 @@ static void vf_pop_menu_sort_action_cb(GSimpleAction *action, GVariant *paramete
 
 	auto sort = vf->sort;
 	sort.method = static_cast<SortType>(g_variant_get_int32(parameter));
+	// Choosing Random again reshuffles the files.
+	if (sort.method == SORT_RANDOM) sort.random_seed = g_random_int();
 	vf_pop_menu_set_sort(vf, sort);
 
 	g_simple_action_set_state(action, parameter);
@@ -1804,7 +1806,7 @@ GtkWidget *vf_pop_menu(ViewFile *vf, GtkWidget *parent, gdouble x, gdouble y)
 
 	GMenu *sort_menu = G_MENU(gtk_builder_get_object(builder, "sort-submenu"));
 	for (const SortType sort_type : { SORT_NAME, SORT_NUMBER, SORT_TIME, SORT_CTIME, SORT_EXIFTIME,
-	                                  SORT_EXIFTIMEDIGITIZED, SORT_MEDIA_TIME, SORT_SIZE, SORT_RATING, SORT_CLASS })
+	                                  SORT_EXIFTIMEDIGITIZED, SORT_MEDIA_TIME, SORT_SIZE, SORT_RATING, SORT_CLASS, SORT_RANDOM })
 		{
 		gmenu_append_int32_action_item(sort_menu, sort_type_get_text(sort_type), "win.view-file-sort", sort_type);
 		}

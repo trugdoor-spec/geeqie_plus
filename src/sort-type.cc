@@ -32,6 +32,8 @@ const gchar *sort_type_get_text(SortType method)
 			return _("Sort by rating");
 		case SORT_CLASS:
 			return _("Sort by class");
+		case SORT_RANDOM:
+			return _("Random");
 		case SORT_NAME:
 		default:
 			return _("Sort by name");
