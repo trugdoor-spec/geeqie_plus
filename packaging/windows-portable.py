@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Build the Geeqie Inno Setup installer from a native MSYS2 UCRT64 Meson build."""
+"""Build the Geeqie Inno Setup installer and portable ZIP from a native MSYS2 UCRT64 Meson build."""
 
 import argparse
 import json
@@ -9,14 +9,27 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[1]
 README = """Start Geeqie from the Start menu. Settings are stored in your Windows profile.
 Plugins that call external programs may require additional software.
 See COPYING, share/doc/geeqie and the licenses under share and runtime/usr/share.
+"""
+
+PORTABLE_README = """Extract the whole ZIP file to a folder you can write to, such as a USB drive,
+then start Geeqie.exe. Settings, collections and thumbnails are stored in the
+"settings" folder beside it. To update, close Geeqie and extract the new version
+over the old one; your settings are kept.
+Plugins that call external programs may require additional software.
+See COPYING, share/doc/geeqie and the licenses under share and runtime/usr/share.
+"""
+PORTABLE_MARKER = """Geeqie stores its settings in the "settings" folder while this file exists.
+Without it, the settings of the Windows user profile are used.
 """
 
 
@@ -139,12 +152,48 @@ def build_installer(build, files, packages):
     print(f"Created {output} ({output.stat().st_size / 1048576:.1f} MiB)")
 
 
+def build_launcher(prefix, directory):
+    """Compile Geeqie.exe, which starts bin/geeqie.exe without a console window."""
+    images = []
+    for size in (16, 24, 32, 48, 64, 128, 256):
+        images.append((size, subprocess.check_output(
+            [prefix / "bin/rsvg-convert.exe", "-w", str(size), "-h", str(size), ROOT / "data/icons/geeqie.svg"])))
+    offset = 6 + 16 * len(images)
+    header = struct.pack("<HHH", 0, 1, len(images))
+    for size, data in images:
+        header += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(data), offset)
+        offset += len(data)
+    (directory / "geeqie.ico").write_bytes(header + b"".join(data for _, data in images))
+    (directory / "launcher.rc").write_text('1 ICON "geeqie.ico"\n', encoding="ascii")
+    subprocess.run([prefix / "bin/windres.exe", "launcher.rc", "launcher.o"], cwd=directory, check=True)
+    launcher = directory / "Geeqie.exe"
+    subprocess.run([prefix / "bin/gcc.exe", "-O2", "-Wall", "-municode", "-mwindows", "-static", "-o", launcher,
+                    ROOT / "packaging/windows-launcher.c", "launcher.o"], cwd=directory, check=True)
+    return launcher
+
+
+def build_portable(build, files, packages, prefix):
+    output = build / "geeqie-windows-x86_64-portable.zip"
+    top = Path("Geeqie-portable")
+    with TemporaryDirectory(dir=build) as staging, ZipFile(output, "w", ZIP_DEFLATED, strict_timestamps=False) as archive:
+        archive.write(build_launcher(prefix, Path(staging)), (top / "Geeqie.exe").as_posix())
+        archive.writestr((top / "README.txt").as_posix(), PORTABLE_README)
+        archive.writestr((top / "portable.txt").as_posix(), PORTABLE_MARKER)
+        archive.writestr((top / "packages.txt").as_posix(), packages)
+        for relative, source in sorted(files.items()):
+            if relative.anchor or ".." in relative.parts:
+                raise ValueError(f"unsafe path {relative}")
+            archive.write(source, (top / relative).as_posix())
+    print(f"Created {output} ({output.stat().st_size / 1048576:.1f} MiB)")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
     # Accept the previous command line for existing builds.
     parser.add_argument("--installer", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--msys", type=Path, default=Path("C:/msys64"))
+    parser.add_argument("--portable", action="store_true", help="also create a portable ZIP file")
     args = parser.parse_args()
     build = args.build.resolve()
     msys = args.msys.resolve()
@@ -160,6 +209,8 @@ def main():
     packages = add_notices(files, msys)
 
     build_installer(build, files, packages)
+    if args.portable:
+        build_portable(build, files, packages, prefix)
 
 
 if __name__ == "__main__":

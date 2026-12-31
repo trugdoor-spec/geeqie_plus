@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Start the portable version without MSYS2 on PATH and check where it stores settings.
+param([Parameter(Mandatory)][string]$Zip, [Parameter(Mandatory)][string]$Images, [string]$Screenshot)
+$ErrorActionPreference = 'Stop'
+$env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+$root = Join-Path ([IO.Path]::GetTempPath()) "geeqie portable $PID"
+$profileSettings = Join-Path $env:LOCALAPPDATA 'geeqie'
+if (Test-Path $profileSettings) { throw "$profileSettings exists before the test" }
+Expand-Archive $Zip $root
+
+function Test-Run([string]$folder) {
+    Start-Process (Join-Path $folder 'Geeqie.exe') -ArgumentList "`"$Images`""
+    $window = $null
+    foreach ($i in 1..60) {
+        Start-Sleep 1
+        $window = Get-Process geeqie -ErrorAction SilentlyContinue |
+                  Where-Object { $_.Path -like "$folder\bin\*" -and $_.MainWindowHandle -ne 0 }
+        if ($window) { break }
+    }
+    if (!$window) { throw 'No Geeqie window appeared' }
+    Start-Sleep 8
+    if ($Screenshot) {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $bitmap = New-Object Drawing.Bitmap $bounds.Width, $bounds.Height
+        [Drawing.Graphics]::FromImage($bitmap).CopyFromScreen(0, 0, 0, 0, $bitmap.Size)
+        $bitmap.Save($Screenshot)
+    }
+    & (Join-Path $folder 'bin\geeqie.exe') --quit
+    if (!$window.WaitForExit(30000)) { throw 'Geeqie did not quit' }
+    $config = Join-Path $folder 'settings\config\geeqie\geeqierc.xml'
+    if (!(Test-Path $config)) { throw "$config was not created" }
+    $shell = ([regex]'shell\.path = "([^"]*)"').Match((Get-Content -Raw $config)).Groups[1].Value
+    Write-Output "shell.path: $shell"
+    if (($shell -replace '/', '\') -notlike "$folder\*") { throw 'The bundled shell is not used' }
+    if (Test-Path $profileSettings) { throw "$profileSettings was created" }
+}
+
+Test-Run (Join-Path $root 'Geeqie-portable')
+# Settings must stay usable after the folder moves, as on a USB drive.
+Rename-Item (Join-Path $root 'Geeqie-portable') 'Moved'
+Test-Run (Join-Path $root 'Moved')
+Write-Output 'Portable version works'

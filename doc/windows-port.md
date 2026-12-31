@@ -79,6 +79,13 @@ and corresponding source materials before redistributing.
 
 ## Windows plugins
 
+Add `--portable` to also create `build/geeqie-windows-x86_64-portable.zip`.
+Extract it to a writable folder and start `Geeqie.exe`. While `portable.txt`
+exists in that folder, settings, collections, and thumbnails are stored in
+its `settings` subfolder instead of the user profile. It can run at the same
+time as an installed version. `packaging/windows-portable-test.ps1` checks
+the ZIP file on a machine without a Geeqie profile.
+
 The installer includes the plugin scripts, translated definitions, shell,
 and common MSYS2 utilities. Some plugins also need external tools for image
 conversion, camera access, or dialogs. The Windows build omits Resize

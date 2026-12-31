@@ -53,6 +53,7 @@ unit_test_sources = files(
 'metadata-template.cc',
 'pan-view.cc',
 'pixbuf-util.cc',
+'portable.cc',
 'print.cc',
 'print-image.cc',
 'renderer-tiles.cc',

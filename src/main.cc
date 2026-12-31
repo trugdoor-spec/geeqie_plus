@@ -80,6 +80,7 @@
 #include "metadata.h"
 #include "options.h"
 #include "pixbuf-util.h"
+#include "portable.h"
 #include "shortcut-upgrade.h"
 #include "signal-handler.h"
 #include "third-party/whereami.h"
@@ -296,6 +297,8 @@ void quit_activated_cb(GSimpleAction *, GVariant *, gpointer app)
 
 #define RC_HISTORY_NAME "history"
 #define RC_MARKS_NAME "marks"
+
+bool portable = false;
 
 void setup_env_path()
 {
@@ -915,6 +918,12 @@ void startup_cb(GtkApplication *app, gpointer)
 		}
 
 #ifdef _WIN32
+	// The saved path is obsolete if a portable installation was moved.
+	if (portable && !g_file_test(options->shell.path, G_FILE_TEST_IS_REGULAR))
+		{
+		g_free(options->shell.path);
+		options->shell.path = default_shell_path();
+		}
 	setup_env_path();
 #endif
 
@@ -1014,6 +1023,13 @@ gint main(gint argc, gchar *argv[])
 #endif
 		}
 
+#ifdef _WIN32
+	g_autofree gchar *prefix = g_win32_get_package_installation_directory_of_module(nullptr);
+	portable = portable_mode_init(prefix);
+#endif
+	// A portable installation can run at the same time as an installed one.
+	const gchar *application_id = portable ? "org.geeqie.GeeqiePortable" : "org.geeqie.Geeqie"; // NOTRANSLATE: Application identifier.
+
 	const gchar *gq_cache_maintenance = g_getenv("GQ_CACHE_MAINTENANCE");
 	if (gq_cache_maintenance && tolower(gq_cache_maintenance[0]) == 'y')
 		{
@@ -1050,11 +1066,11 @@ Version: Geeqie "), VERSION, nullptr);
 	const gchar *gq_new_instance = g_getenv("GQ_NEW_INSTANCE");
 	if (gq_new_instance && tolower(gq_new_instance[0]) == 'y')
 		{
-		app = gtk_application_new("org.geeqie.Geeqie", static_cast<GApplicationFlags>(G_APPLICATION_HANDLES_COMMAND_LINE | G_APPLICATION_NON_UNIQUE | G_APPLICATION_SEND_ENVIRONMENT));
+		app = gtk_application_new(application_id, static_cast<GApplicationFlags>(G_APPLICATION_HANDLES_COMMAND_LINE | G_APPLICATION_NON_UNIQUE | G_APPLICATION_SEND_ENVIRONMENT));
 		}
 	else
 		{
-		app = gtk_application_new("org.geeqie.Geeqie", static_cast<GApplicationFlags>(G_APPLICATION_HANDLES_COMMAND_LINE | G_APPLICATION_SEND_ENVIRONMENT)) ;
+		app = gtk_application_new(application_id, static_cast<GApplicationFlags>(G_APPLICATION_HANDLES_COMMAND_LINE | G_APPLICATION_SEND_ENVIRONMENT)) ;
 		}
 
 	g_application_add_main_option_entries(G_APPLICATION(app), command_line_options);

@@ -472,6 +472,7 @@ extern CommandLine *command_line;
 ConfOptions *conf_options_new();
 void setup_default_options(ConfOptions *options);
 gboolean save_options(ConfOptions *options);
+gchar *default_shell_path();
 gboolean load_options(ConfOptions *options, bool load_layouts = true);
 void set_default_image_overlay_template_string(ConfOptions *options);
 /** Resolve a completed image click without delaying navigation for double-click detection. */

@@ -62,7 +62,23 @@ jobs:
           set -eu
           export PATH="$(cygpath -u "$INNO_DIR"):$PATH"
           meson setup build --buildtype=release
-          python packaging/windows-portable.py build --msys "$(cygpath -m /)"
+          python packaging/windows-portable.py build --portable --msys "$(cygpath -m /)"
+
+      - name: Test the portable version
+        shell: pwsh
+        run: >-
+          packaging/windows-portable-test.ps1
+          -Zip build/geeqie-windows-x86_64-portable.zip
+          -Images "$PWD\doc\images"
+          -Screenshot "$PWD\build\portable.png"
+
+      - name: Upload screenshot
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          path: build/portable.png
+          archive: false
+          if-no-files-found: ignore
 
       - name: Create Release
         uses: ncipollo/release-action@v1
@@ -71,7 +87,7 @@ jobs:
           tag: continuous
           name: Continuous build
           prerelease: true
-          artifacts: build/geeqie-windows-x86_64-setup.exe
+          artifacts: build/geeqie-windows-x86_64-setup.exe,build/geeqie-windows-x86_64-portable.zip
           replacesArtifacts: true
           removeArtifacts: false
           artifactErrorsFailBuild: true

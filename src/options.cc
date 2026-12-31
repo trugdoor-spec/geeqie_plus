@@ -36,9 +36,6 @@
 #include "slide-motion.h"
 #include "ui-fileops.h"
 
-namespace
-{
-
 gchar *default_shell_path()
 {
 #ifdef _WIN32
@@ -58,6 +55,9 @@ gchar *default_shell_path()
 	return g_strdup(GQ_DEFAULT_SHELL_PATH);
 #endif
 }
+
+namespace
+{
 
 constexpr gint DEFAULT_THUMB_WIDTH = 96;
 constexpr gint DEFAULT_THUMB_HEIGHT = 72;
