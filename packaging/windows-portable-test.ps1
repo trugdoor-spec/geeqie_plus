@@ -7,10 +7,14 @@ $root = Join-Path ([IO.Path]::GetTempPath()) "geeqie portable $PID"
 $profileSettings = Join-Path $env:LOCALAPPDATA 'geeqie'
 if (Test-Path $profileSettings) { throw "$profileSettings exists before the test" }
 Expand-Archive $Zip $root
+# Names of files and folders can contain characters of any language.
+$pictures = Join-Path $root 'Bilder ü 日本'
+Copy-Item $Images $pictures -Recurse
+New-Item -ItemType Directory (Join-Path $pictures 'Ä 語') | Out-Null
 Add-Type -Namespace Native -Name Window -MemberDefinition '[DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int index);'
 
 function Test-Run([string]$folder, [switch]$IncludeSubfolders) {
-    Start-Process (Join-Path $folder 'Geeqie.exe') -ArgumentList "`"$Images`""
+    Start-Process (Join-Path $folder 'Geeqie.exe') -ArgumentList "`"$pictures`""
     $window = $null
     foreach ($i in 1..60) {
         Start-Sleep 1
@@ -31,6 +35,7 @@ function Test-Run([string]$folder, [switch]$IncludeSubfolders) {
         [Drawing.Graphics]::FromImage($bitmap).CopyFromScreen(0, 0, 0, 0, $bitmap.Size)
         $bitmap.Save($Screenshot)
     }
+    if ($window.HasExited) { throw 'Geeqie stopped unexpectedly' }
     & (Join-Path $folder 'bin\geeqie.exe') --quit
     if (!$window.WaitForExit(30000)) { throw 'Geeqie did not quit' }
     # The D-Bus helper exits shortly after its last client. Nothing may keep a USB drive in use.

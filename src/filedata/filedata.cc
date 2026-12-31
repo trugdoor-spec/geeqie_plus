@@ -330,7 +330,7 @@ static void file_data_set_collate_keys(FileData *fd)
 	g_free(fd->collate_key_name);
 	g_free(fd->collate_key_name_nocase);
 
- 	fd->collate_key_name_natural = g_utf8_collate_key_for_filename(fd->name, -1);
+ 	fd->collate_key_name_natural = g_utf8_collate_key_for_filename(valid_name, -1);
  	fd->collate_key_name_nocase_natural = g_utf8_collate_key_for_filename(caseless_name, -1);
 	fd->collate_key_name = g_utf8_collate_key(valid_name, -1);
 	fd->collate_key_name_nocase = g_utf8_collate_key(caseless_name, -1);
