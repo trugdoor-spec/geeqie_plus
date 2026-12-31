@@ -301,6 +301,8 @@ struct ConfOptions
 		gint motion_tilt_3d_angle; /**< degrees */
 		gboolean motion_fill;
 		gboolean motion_combine;
+		gboolean fit; /**< show whole images at the same part of the view, also small ones */
+		gint fit_size; /**< percent of the view */
 	} slideshow;
 
 	/* fullscreen */

@@ -591,6 +591,8 @@ static void write_global_attributes(const ConfOptions *options, RcString &rc)
 	WRITE_NL(); WRITE_INT(*options, slideshow.motion_tilt_3d_angle);
 	WRITE_NL(); WRITE_BOOL(*options, slideshow.motion_fill);
 	WRITE_NL(); WRITE_BOOL(*options, slideshow.motion_combine);
+	WRITE_NL(); WRITE_BOOL(*options, slideshow.fit);
+	WRITE_NL(); WRITE_INT(*options, slideshow.fit_size);
 
 	/* Collection Options */
 	WRITE_NL(); WRITE_BOOL(*options, collections.rectangular_selection);
@@ -1134,6 +1136,8 @@ static gboolean load_global_params(const gchar **attribute_names, const gchar **
 		if (READ_INT_CLAMP(*options, slideshow.motion_tilt_3d_angle, SLIDE_MOTION_TILT_3D_MIN, SLIDE_MOTION_TILT_3D_MAX)) continue;
 		if (READ_BOOL(*options, slideshow.motion_fill)) continue;
 		if (READ_BOOL(*options, slideshow.motion_combine)) continue;
+		if (READ_BOOL(*options, slideshow.fit)) continue;
+		if (READ_INT_CLAMP(*options, slideshow.fit_size, SLIDESHOW_FIT_MIN, SLIDESHOW_FIT_MAX)) continue;
 
 		/* Collection options */
 		if (READ_BOOL(*options, collections.rectangular_selection)) continue;

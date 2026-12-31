@@ -148,7 +148,7 @@
       <varlistentry>
         <term><guilabel>Zoom</guilabel>, <guilabel>Pan while zooming</guilabel></term>
         <listitem>
-          <para>Zoom in, out, or in a random direction. With Pan, the image is zoomed towards or away from a random corner area instead of the center, so that it also drifts. Zooming in starts with the whole image, and zooming out ends with it shortly before the next image. Other effects used at the same time fade away towards the whole image, so that it is straight and centered.</para>
+          <para>Zoom in, out, or in a random direction. With Pan, the image is zoomed towards or away from a random corner area instead of the center, so that it also drifts. Zooming in starts with the whole image, and zooming out ends with all of its corners visible shortly before the next image.</para>
         </listitem>
       </varlistentry>
       <varlistentry>
@@ -166,13 +166,19 @@
       <varlistentry>
         <term><guilabel>Fill edges</guilabel></term>
         <listitem>
-          <para>Enlarge the image just enough that tilting and gliding do not uncover more background. The edges of the image are cropped if it fills the view. Without this option the whole image tilts in front of the background.</para>
+          <para>Enlarge the image just enough that tilting and gliding do not uncover more background. The edges of the image are cropped if it fills the view. Without this option the whole image tilts in front of the background. When zooming, the smallest image is then straight and centered. This option is not used together with Photo size.</para>
         </listitem>
       </varlistentry>
       <varlistentry>
         <term><guilabel>Use all selected effects on every image</guilabel></term>
         <listitem>
           <para>Otherwise each image gets a random mix of the selected effects.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><guilabel>Photo size</guilabel></term>
+        <listitem>
+          <para>Show every image at this part of the screen during a slide show, whatever its own size. Small images are enlarged. The space around the image leaves room for its corners when it moves. Without this option the normal zoom settings are used.</para>
         </listitem>
       </varlistentry>
       <varlistentry>

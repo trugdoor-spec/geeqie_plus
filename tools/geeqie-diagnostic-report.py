@@ -113,6 +113,8 @@ PREFERENCES = (
     'slideshow.motion_tilt_3d_angle',
     'slideshow.motion_fill',
     'slideshow.motion_combine',
+    'slideshow.fit',
+    'slideshow.fit_size',
     'fullscreen.screen',
     'fullscreen.clean_flip',
     'fullscreen.disable_saver',

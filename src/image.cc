@@ -2175,6 +2175,8 @@ gdouble image_zoom_get_default(ImageWindow *imd)
 {
 	gdouble zoom = 1.0;
 
+	if (imd && PIXBUF_RENDERER(imd->pr)->slideshow_fit > 0) return 0.0;
+
 	switch (options->image.zoom_mode)
 	{
 	case ZOOM_RESET_ORIGINAL:

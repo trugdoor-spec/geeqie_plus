@@ -27,6 +27,9 @@ constexpr gint SLIDE_MOTION_TILT_MIN = 1; /**< degrees */
 constexpr gint SLIDE_MOTION_TILT_MAX = 10;
 constexpr gint SLIDE_MOTION_TILT_3D_MIN = 1; /**< degrees */
 constexpr gint SLIDE_MOTION_TILT_3D_MAX = 20;
+/** Size of whole images in a slideshow, percent of the view */
+constexpr gint SLIDESHOW_FIT_MIN = 50;
+constexpr gint SLIDESHOW_FIT_MAX = 100;
 
 struct SlideMotionSettings
 {
@@ -40,7 +43,7 @@ struct SlideMotionSettings
 	gint tilt_angle = 2;
 	bool tilt_3d = false;
 	gint tilt_3d_angle = 6;
-	bool fill = true; /**< enlarge the image so that no additional background is uncovered */
+	bool fill = true; /**< enlarge the image so that no additional background is uncovered; otherwise keep all corners visible */
 	bool combine = false; /**< use all enabled effects for every image instead of a random mix */
 
 	[[nodiscard]] bool active() const { return zoom != SLIDE_MOTION_NONE || glide || tilt || tilt_3d; }
@@ -59,6 +62,8 @@ struct SlideMotionPose
 	[[nodiscard]] bool rotated() const { return roll != 0.0 || pitch != 0.0 || yaw != 0.0; }
 	/** Smallest scale with which the image covers its normal position */
 	[[nodiscard]] double covering_scale(const graphene_size_t &image, const graphene_size_t &viewport) const;
+	/** Factor of at most 1 that brings all corners of a centered image into the viewport */
+	[[nodiscard]] double containing_factor(const graphene_size_t &image, const graphene_size_t &viewport) const;
 };
 
 /**
@@ -75,7 +80,7 @@ struct SlideMotion
 	bool fill = true;
 	bool at_rest = false; /**< starts at the normal position of an image that is already displayed */
 	guint32 seed = 0;
-	bool zoom = false; /**< one end is the normal position, which shows the whole image */
+	bool zoom = false; /**< the end with the smaller scale shows the whole image */
 	gint64 duration = 0; /**< expected display time in microseconds */
 	gint64 settle_time = 0; /**< when a zoom out has reached the normal position, or 0 for other movements */
 	gint64 elapsed = 0; /**< microseconds */

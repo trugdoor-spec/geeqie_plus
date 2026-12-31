@@ -261,7 +261,7 @@ GtkWidget *effects_new(EffectsWindow *ew)
 	gtk_widget_set_halign(ew->zoom_direction, GTK_ALIGN_START);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(ew->zoom_direction), GTK_ACCESSIBLE_PROPERTY_LABEL, _("Zoom direction"), -1);
 	auto *zoom = gtk_check_button_new_with_mnemonic(_("_Zoom"));
-	gtk_widget_set_tooltip_text(zoom, _("Zoom in from the whole image, or out until the whole image is visible"));
+	gtk_widget_set_tooltip_text(zoom, _("Zoom in from the whole image, or out until all of its corners are visible"));
 	const auto set_zoom = [zoom, ew]()
 		{
 		options->slideshow.motion = gtk_check_button_get_active(GTK_CHECK_BUTTON(zoom))
@@ -295,7 +295,9 @@ GtkWidget *effects_new(EffectsWindow *ew)
 	add_row(check_new(ew, _("_3D tilt"), _("Turn in depth, so that one side comes closer"), &slideshow.motion_tilt_3d),
 	        scale_new(ew, _("3D tilt angle"), _("%.0f°"), SLIDE_MOTION_TILT_3D_MIN, SLIDE_MOTION_TILT_3D_MAX, 1, 1,
 	                  &slideshow.motion_tilt_3d_angle, []() { return options->slideshow.motion_tilt_3d != FALSE; }));
-	gtk_box_append(GTK_BOX(box), check_new(ew, _("_Fill edges"), _("Enlarge tilted and gliding images just enough to hide the background at their edges"), &slideshow.motion_fill));
+	auto *fill = check_new(ew, _("_Fill edges"), _("Enlarge tilted and gliding images just enough to hide the background at their edges. Not used together with Photo size."), &slideshow.motion_fill);
+	ew->refresh.emplace_back([fill]() { gtk_widget_set_sensitive(fill, !options->slideshow.fit); });
+	gtk_box_append(GTK_BOX(box), fill);
 	gtk_box_append(GTK_BOX(box), check_new(ew, _("Use _all selected effects on every image"), _("Otherwise each image gets a random mix of the selected effects"), &slideshow.motion_combine));
 
 	gtk_box_append(GTK_BOX(box), heading_new(_("Slides")));
@@ -313,6 +315,10 @@ GtkWidget *effects_new(EffectsWindow *ew)
 		};
 	add_slide_row(_("Display time"), scale_new(ew, _("Display time"), _("%.1f s"), 10, std::max(300, slideshow.delay), 5, SLIDESHOW_SUBSECOND_PRECISION,
 	                                           &slideshow.delay, []() { return true; }));
+	gtk_grid_attach(GTK_GRID(grid), check_new(ew, _("P_hoto size"), _("Show every photo at this part of the screen, also small ones, with space for its corners"), &slideshow.fit), 0, row, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), scale_new(ew, _("Photo size"), _("%.0f %%"), SLIDESHOW_FIT_MIN, SLIDESHOW_FIT_MAX, 1, 1,
+	                                          &slideshow.fit_size, []() { return options->slideshow.fit != FALSE; }), 1, row, 1, 1);
+	++row;
 	auto *transition = gtk_drop_down_new_from_strings(slideshow_transition_names());
 	gtk_accessible_update_property(GTK_ACCESSIBLE(transition), GTK_ACCESSIBLE_PROPERTY_LABEL, _("Transition"), -1);
 	ew->refresh.emplace_back([transition]() { gtk_drop_down_set_selected(GTK_DROP_DOWN(transition), options->slideshow.transition); });
@@ -324,7 +330,7 @@ GtkWidget *effects_new(EffectsWindow *ew)
 	auto *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, SPACING);
 	gtk_widget_set_margin_top(buttons, SPACING);
 	gtk_box_append(GTK_BOX(box), buttons);
-	button_new(ew, buttons, _("_Reset"), _("Restore the default movement, display time and transition"), reset);
+	button_new(ew, buttons, _("_Reset"), _("Restore the default movement, display time, photo size and transition"), reset);
 	auto *next = button_new(ew, buttons, _("_Next image"), _("Show the next image, or start the slideshow"), next_photo);
 	gtk_widget_add_css_class(next, "suggested-action");
 

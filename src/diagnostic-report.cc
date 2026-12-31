@@ -412,6 +412,8 @@ std::string diagnostic_report_create(const LayoutWindow *layout, bool include_ge
 		out << "slideshow.motion_tilt_3d_angle=" << static_cast<long long>(options->slideshow.motion_tilt_3d_angle) << '\n'; // NOTRANSLATE: Diagnostic field.
 		out << "slideshow.motion_fill=" << static_cast<long long>(options->slideshow.motion_fill) << '\n'; // NOTRANSLATE: Diagnostic field.
 		out << "slideshow.motion_combine=" << static_cast<long long>(options->slideshow.motion_combine) << '\n'; // NOTRANSLATE: Diagnostic field.
+		out << "slideshow.fit=" << static_cast<long long>(options->slideshow.fit) << '\n'; // NOTRANSLATE: Diagnostic field.
+		out << "slideshow.fit_size=" << static_cast<long long>(options->slideshow.fit_size) << '\n'; // NOTRANSLATE: Diagnostic field.
 		out << "fullscreen.screen=" << static_cast<long long>(options->fullscreen.screen) << '\n'; // NOTRANSLATE: Diagnostic field.
 		out << "fullscreen.clean_flip=" << static_cast<long long>(options->fullscreen.clean_flip) << '\n'; // NOTRANSLATE: Diagnostic field.
 		out << "fullscreen.disable_saver=" << static_cast<long long>(options->fullscreen.disable_saver) << '\n'; // NOTRANSLATE: Diagnostic field.

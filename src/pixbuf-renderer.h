@@ -296,6 +296,7 @@ struct PixbufRenderer
 	gboolean birdseye_drag;
 	gboolean loupe_enabled;
 	gboolean slideshow_active;
+	gint slideshow_fit; /**< size of images fitted to the window during a slideshow, percent of the window, or 0 */
 	SlideMotion *motion; /**< owned; nullptr unless a slideshow animates the image */
 	SlideMotionPacer *motion_pacer; /**< owned; exists together with motion */
 	guint motion_tick_id;
@@ -421,6 +422,8 @@ void pixbuf_renderer_copy(PixbufRenderer *pr, PixbufRenderer *source);
  * @param motion Copied; nullptr returns to the still image
  */
 void pixbuf_renderer_set_motion(PixbufRenderer *pr, const SlideMotion *motion);
+/** @brief Fit all images, also small ones, to a part of the window; 0 restores the normal size */
+void pixbuf_renderer_set_slideshow_fit(PixbufRenderer *pr, gint percent);
 
 /** Fade from a previous image to the current one, which must be completely rendered.
  * @param previous Created by slide_motion_paintable_new(); nullptr ends the fade

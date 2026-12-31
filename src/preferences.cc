@@ -561,6 +561,8 @@ static void config_window_apply(const ConfOptions *c_options)
 	slideshow.motion_tilt_3d_angle = options->slideshow.motion_tilt_3d_angle;
 	slideshow.motion_fill = options->slideshow.motion_fill;
 	slideshow.motion_combine = options->slideshow.motion_combine;
+	slideshow.fit = options->slideshow.fit;
+	slideshow.fit_size = options->slideshow.fit_size;
 	options->slideshow = slideshow;
 
 	options->mousewheel_scrolls = c_options->mousewheel_scrolls;

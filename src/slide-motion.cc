@@ -91,6 +91,45 @@ double SlideMotionPose::covering_scale(const graphene_size_t &image, const graph
 	return required;
 }
 
+double SlideMotionPose::containing_factor(const graphene_size_t &image, const graphene_size_t &viewport) const
+{
+	// An image that was enlarged beyond the view is cropped on purpose.
+	if (image.width <= 0 || image.height <= 0 || image.width > viewport.width + 1 || image.height > viewport.height + 1) return 1.0;
+
+	const double distance = viewer_distance(viewport);
+	const auto contained = [&](double factor)
+		{
+		for (const double corner_x : {-0.5, 0.5})
+			for (const double corner_y : {-0.5, 0.5})
+				{
+				const double image_x = corner_x * image.width * scale * factor;
+				const double image_y = corner_y * image.height * scale * factor;
+				// The same rotations as in covering_scale().
+				const double roll_x = (image_x * std::cos(radians(roll))) - (image_y * std::sin(radians(roll)));
+				const double roll_y = (image_x * std::sin(radians(roll))) + (image_y * std::cos(radians(roll)));
+				const double yaw_x = roll_x * std::cos(radians(yaw));
+				const double yaw_z = -roll_x * std::sin(radians(yaw));
+				const double pitch_y = (roll_y * std::cos(radians(pitch))) - (yaw_z * std::sin(radians(pitch)));
+				const double pitch_z = (roll_y * std::sin(radians(pitch))) + (yaw_z * std::cos(radians(pitch)));
+				const double depth = 1.0 - (pitch_z / distance);
+				if (depth <= 0 ||
+				    std::abs((yaw_x / depth) + (x * image.width)) > (viewport.width / 2.0) + 0.5 ||
+				    std::abs((pitch_y / depth) + (y * image.height)) > (viewport.height / 2.0) + 0.5) return false;
+				}
+		return true;
+		};
+
+	if (contained(1.0)) return 1.0;
+	double low = 0.1;
+	double high = 1.0;
+	for (int i = 0; i < 20; ++i)
+		{
+		const double middle = (low + high) / 2;
+		(contained(middle) ? low : high) = middle;
+		}
+	return low;
+}
+
 SlideMotion SlideMotion::create(const SlideMotionSettings &settings, guint32 seed, bool at_rest, gint64 duration, gint64 settle_time)
 {
 	SlideMotion motion;
@@ -168,7 +207,9 @@ SlideMotion SlideMotion::create(const SlideMotionSettings &settings, guint32 see
 		}
 	if (at_rest) motion.from = SlideMotionPose();
 
-	if (zoom)
+	motion.zoom = zoom;
+	if (zoom && out) motion.settle_time = settle_time > 0 ? std::min(settle_time, motion.duration) : motion.duration;
+	if (zoom && settings.fill)
 		{
 		// The other effects belong to the enlarged end, so that the whole image
 		// is visible at the other one.
@@ -181,8 +222,6 @@ SlideMotion SlideMotion::create(const SlideMotionSettings &settings, guint32 see
 			enlarged.yaw = whole.yaw;
 			}
 		whole = SlideMotionPose();
-		motion.zoom = true;
-		if (out) motion.settle_time = settle_time > 0 ? std::min(settle_time, motion.duration) : motion.duration;
 		}
 
 	return motion;
@@ -208,6 +247,19 @@ SlideMotionPose SlideMotion::pose(const graphene_size_t &image, const graphene_s
 		const double from_factor = from.covering_scale(image, viewport) / from.scale;
 		const double to_factor = to.covering_scale(image, viewport) / to.scale;
 		const double factor = std::max({1.0, from_factor, to_factor});
+		if (!at_rest) from_scale *= factor;
+		to_scale *= factor;
+		}
+	else if (zoom)
+		{
+		// All corners are visible where the image is smallest.
+		const bool out = from.scale > to.scale;
+		(out ? to_scale : from_scale) *= (out ? to : from).containing_factor(image, viewport);
+		}
+	else
+		{
+		const double to_factor = to.containing_factor(image, viewport);
+		const double factor = std::min(from.containing_factor(image, viewport), to_factor);
 		if (!at_rest) from_scale *= factor;
 		to_scale *= factor;
 		}

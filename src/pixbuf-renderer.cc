@@ -1896,6 +1896,7 @@ static gboolean pr_zoom_clamp(PixbufRenderer *pr, gdouble zoom,
 	gdouble scale;
 	gboolean force = !!(flags & PR_ZOOM_FORCE);
 	gboolean new_z = !!(flags & PR_ZOOM_NEW);
+	bool slideshow_fit = false;
 
 	zoom = std::clamp(zoom, pr->zoom_min, pr->zoom_max);
 
@@ -1932,7 +1933,8 @@ static gboolean pr_zoom_clamp(PixbufRenderer *pr, gdouble zoom,
 			max_h = pr->viewport_height;
 			}
 
-		if ((pr->zoom_expand && !sizeable) || w > max_w || h > max_h)
+		slideshow_fit = !sizeable && pr->slideshow_fit > 0;
+		if ((pr->zoom_expand && !sizeable) || slideshow_fit || w > max_w || h > max_h)
 			{
 			if (static_cast<gdouble>(max_w) / w > static_cast<gdouble>(max_h) / h / pr->aspect_ratio)
 				{
@@ -1949,15 +1951,15 @@ static gboolean pr_zoom_clamp(PixbufRenderer *pr, gdouble zoom,
 				h = std::min(h, max_h);
 				}
 
-			if (pr->autofit_limit)
+			if (pr->autofit_limit || slideshow_fit)
 				{
-				gdouble factor = static_cast<gdouble>(pr->autofit_limit_size) / 100;
+				gdouble factor = static_cast<gdouble>(slideshow_fit ? pr->slideshow_fit : pr->autofit_limit_size) / 100;
 				w = (w * factor) + 0.5;
 				h = (h * factor) + 0.5;
 				scale = scale * factor;
 				}
 
-			if (pr->zoom_expand)
+			if (pr->zoom_expand && !slideshow_fit)
 				{
 				gdouble factor = static_cast<gdouble>(pr->enlargement_limit_size) / 100;
 				if (scale > factor)
@@ -1989,7 +1991,7 @@ static gboolean pr_zoom_clamp(PixbufRenderer *pr, gdouble zoom,
 		h = std::max(1, static_cast<int>(h * scale * pr->aspect_ratio));
 		}
 
-	if (zoom == 0.0)
+	if (zoom == 0.0 && !slideshow_fit)
 		{
 		const double limit = (pr->zoom_expand ? pr->enlargement_limit_size / 100.0 : 1.0) / pixbuf_renderer_get_display_scale(pr);
 		if (scale > limit)
@@ -2953,6 +2955,15 @@ static gboolean pr_motion_tick_cb(GtkWidget *widget, GdkFrameClock *clock, gpoin
 	return G_SOURCE_REMOVE;
 }
 
+void pixbuf_renderer_set_slideshow_fit(PixbufRenderer *pr, gint percent)
+{
+	g_return_if_fail(IS_PIXBUF_RENDERER(pr));
+
+	if (pr->slideshow_fit == percent) return;
+	pr->slideshow_fit = percent;
+	if (pr->zoom == 0.0) pr_zoom_sync(pr, 0.0, PR_ZOOM_FORCE, 0, 0);
+}
+
 void pixbuf_renderer_set_motion(PixbufRenderer *pr, const SlideMotion *motion)
 {
 	g_return_if_fail(IS_PIXBUF_RENDERER(pr));
@@ -3046,6 +3057,7 @@ void pixbuf_renderer_move(PixbufRenderer *pr, PixbufRenderer *source)
 	pr->mouse = source->mouse;
 	pr->loupe_enabled = source->loupe_enabled;
 	pr->slideshow_active = source->slideshow_active;
+	pr->slideshow_fit = source->slideshow_fit;
 	pixbuf_renderer_set_motion(pr, source->motion);
 
 	const ScrollReset scroll_reset = pr->scroll_reset;
@@ -3108,6 +3120,7 @@ void pixbuf_renderer_copy(PixbufRenderer *pr, PixbufRenderer *source)
 	pr->mouse = source->mouse;
 	pr->loupe_enabled = source->loupe_enabled;
 	pr->slideshow_active = source->slideshow_active;
+	pr->slideshow_fit = source->slideshow_fit;
 	pixbuf_renderer_set_motion(pr, source->motion);
 
 	const ScrollReset scroll_reset = pr->scroll_reset;

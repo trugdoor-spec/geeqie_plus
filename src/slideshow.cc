@@ -68,6 +68,11 @@ void slideshow_transition_clear(SlideShow *ss)
 	ss->transition_image = nullptr;
 }
 
+gint slideshow_fit()
+{
+	return options->slideshow.fit ? std::clamp(options->slideshow.fit_size, SLIDESHOW_FIT_MIN, SLIDESHOW_FIT_MAX) : 0;
+}
+
 /**
  * @brief Give the slide that was just selected its movement
  * @param same_image The image was already displayed, so it must not jump to a larger size
@@ -76,6 +81,7 @@ void slideshow_transition_clear(SlideShow *ss)
 void slideshow_motion_start(SlideShow *ss, bool same_image, bool update = false)
 {
 	auto *pr = PIXBUF_RENDERER(slideshow_visible_image(ss)->pr);
+	if (update) pixbuf_renderer_set_slideshow_fit(pr, slideshow_fit());
 	gboolean animations = TRUE;
 	g_object_get(gtk_widget_get_settings(GTK_WIDGET(pr)), "gtk-enable-animations", &animations, nullptr);
 	SlideMotionSettings settings;
@@ -89,7 +95,8 @@ void slideshow_motion_start(SlideShow *ss, bool same_image, bool update = false)
 	settings.tilt_angle = options->slideshow.motion_tilt_angle;
 	settings.tilt_3d = options->slideshow.motion_tilt_3d;
 	settings.tilt_3d_angle = options->slideshow.motion_tilt_3d_angle;
-	settings.fill = options->slideshow.motion_fill;
+	// Images with space around them have no edges to fill.
+	settings.fill = options->slideshow.motion_fill && !options->slideshow.fit;
 	// Show the result of every change, not only of those selected for this slide.
 	settings.combine = options->slideshow.motion_combine || update;
 
@@ -138,6 +145,7 @@ SlideShow::~SlideShow()
 		{
 		if (!image) return;
 		PIXBUF_RENDERER(image->pr)->slideshow_active = FALSE;
+		pixbuf_renderer_set_slideshow_fit(PIXBUF_RENDERER(image->pr), 0);
 		pixbuf_renderer_set_motion(PIXBUF_RENDERER(image->pr), nullptr);
 		gtk_widget_queue_draw(image->pr);
 		};
@@ -251,6 +259,7 @@ static gboolean slideshow_step(SlideShow *ss, gboolean forward, gboolean automat
 	gtk_widget_queue_draw(imd->pr);
 	g_autoptr(GdkPaintable) outgoing = automatic && options->slideshow.transition != GTK_STACK_TRANSITION_TYPE_NONE
 	                               ? image_transition_capture(imd) : nullptr;
+	pixbuf_renderer_set_slideshow_fit(PIXBUF_RENDERER(imd->pr), slideshow_fit());
 
 	const FileDataRef previous(slideshow_get_fd(ss));
 	gint row = ss->list_done.front();

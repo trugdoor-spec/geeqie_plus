@@ -22,7 +22,7 @@ warning.
 ### Slideshow effects
 
 * Photos can slowly zoom, pan, glide, tilt or tilt in 3D while they are shown. Each photo gets a random mix of the effects you choose, or all of them.
-* Zooming out ends with the whole photo in view, straight and centered; zooming in starts from it.
+* Small and large photos are shown at the same adjustable size, 85 % of the screen by default, which leaves room for tilted corners. Zooming out ends with all four corners in view; zooming in starts from there.
 * A control panel adjusts the effects, display time and transitions while the slideshow runs, also in fullscreen. Changes appear on the current photo straight away.
 * **Subtle** and **Lively** presets give you a quick start.
 * Cross-fades are smoother, especially on 4K screens.
@@ -47,6 +47,11 @@ the random sort order, a slideshow shuffles a whole photo collection.
 Folders with thousands of photos open much faster. On Windows, the window has a
 normal title bar, so it can be dragged to the edges of the screen to snap it.
 
+### Dragging photos into other Windows programs
+
+Drag photos from the file list into web pages such as ComfyUI, or into other
+programs. The original Windows version does not hand over the files.
+
 ### Portable Windows version
 
 Settings, collections and thumbnails stay in a `settings` folder next to the
@@ -56,6 +61,7 @@ Geeqie.
 ### Fixes
 
 * Leaving fullscreen while a photo is still loading no longer crashes Geeqie.
+* On Windows, folders and files can have names in any language. Geeqie crashed when a folder had a name such as "Müller".
 * The fullscreen background keeps its color during a slideshow.
 
 The changes are on the

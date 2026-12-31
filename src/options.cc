@@ -262,6 +262,8 @@ ConfOptions *conf_options_new()
 	options->slideshow.motion_tilt_3d_angle = 6;
 	options->slideshow.motion_fill = TRUE;
 	options->slideshow.motion_combine = FALSE;
+	options->slideshow.fit = TRUE;
+	options->slideshow.fit_size = 85;
 
 	options->thumbnails.cache_into_dirs = FALSE;
 	options->thumbnails.enable_caching = TRUE;

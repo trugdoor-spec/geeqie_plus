@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
+#include "dnd.h"
 #include "slideshow.h"
 
 #include <algorithm>
@@ -59,6 +60,7 @@ protected:
 		saved_image_cache_max = options->image.image_cache_max;
 		options->image.enable_read_ahead = FALSE;
 		options->slideshow.delay = 1;
+		options->slideshow.fit = FALSE;
 		options->slideshow.repeat = TRUE;
 		options->slideshow.random = FALSE;
 		options->slideshow.transition = GTK_STACK_TRANSITION_TYPE_CROSSFADE;
@@ -369,18 +371,55 @@ TEST(SlideMotionTest, DisplayedImageStartsAtRest)
 	EXPECT_NE(motion.to.roll, 0);
 }
 
+TEST(SlideMotionTest, WholeImageMayBeTiltedWithinTheView)
+{
+	SlideMotionSettings settings;
+	settings.fill = false;
+	settings.combine = true;
+	settings.glide = settings.tilt = settings.tilt_3d = true;
+	int tilted = 0;
+	for (const auto mode : {SLIDE_MOTION_ZOOM_OUT, SLIDE_MOTION_ZOOM_IN, SLIDE_MOTION_NONE})
+		for (const int angle : {1, 5, 10})
+			for (guint32 seed = 0; seed < 60; ++seed)
+				{
+				SCOPED_TRACE(::testing::Message() << mode << " " << angle << " " << seed);
+				settings.zoom = mode;
+				settings.tilt_angle = angle;
+				settings.tilt_3d_angle = angle * 2;
+				settings.glide_strength = angle;
+				auto motion = SlideMotion::create(settings, seed, false, 1000, 800);
+				const bool out = mode == SLIDE_MOTION_ZOOM_OUT;
+				motion.elapsed = out ? 800 : 0;
+				const auto pose = motion.pose(motion_image, motion_viewport);
+				if (pose.roll != 0) ++tilted;
+				const double left = (motion_viewport.width - motion_image.width) / 2;
+				const double top = (motion_viewport.height - motion_image.height) / 2;
+				for (const double x : {0.0F, motion_image.width})
+					for (const double y : {0.0F, motion_image.height})
+						{
+						const auto corner = motion_transform(motion, x, y);
+						EXPECT_GT(corner.x + left, -1);
+						EXPECT_LT(corner.x + left, motion_viewport.width + 1);
+						EXPECT_GT(corner.y + top, -1);
+						EXPECT_LT(corner.y + top, motion_viewport.height + 1);
+						}
+				if (mode == SLIDE_MOTION_NONE) continue;
+				motion.elapsed = out ? 0 : 1000000;
+				EXPECT_GT(motion.pose(motion_image, motion_viewport).scale, pose.scale + 0.05);
+				}
+	EXPECT_GT(tilted, 200);
+}
+
 TEST(SlideMotionTest, ZoomOutEndsWithWholeImage)
 {
 	SlideMotionSettings settings;
 	settings.glide = settings.tilt = settings.tilt_3d = true;
 	settings.tilt_angle = 5;
 	settings.tilt_3d_angle = 10;
-	for (const bool fill : {true, false})
 		for (const auto mode : {SLIDE_MOTION_ZOOM_OUT, SLIDE_MOTION_ZOOM_IN})
 			for (guint32 seed = 0; seed < 100; ++seed)
 				{
 				SCOPED_TRACE(seed);
-				settings.fill = fill;
 				settings.zoom = mode;
 				settings.combine = true;
 				auto motion = SlideMotion::create(settings, seed, false, 1000, 800);
@@ -602,6 +641,48 @@ TEST_F(SlideshowTransitions, MotionScalesImageOverStillBackground)
 	delete ss;
 	EXPECT_EQ(pr->motion, nullptr);
 	EXPECT_TRUE(wait_until([this, background]() { return view_pixel(60, 5) == background; }));
+}
+
+TEST_F(SlideshowTransitions, PhotoSizeEnlargesSmallImagesOnlyDuringSlideshow)
+{
+	options->slideshow.fit = TRUE;
+	options->slideshow.fit_size = 80;
+	ASSERT_NO_FATAL_FAILURE(start_show());
+	ss->pause_toggle();
+	EXPECT_EQ(image_zoom_get_default(imd), 0.0);
+	for (const gint size : {30, 3000})
+		{
+		SCOPED_TRACE(size);
+		g_autoptr(GdkPixbuf) pixels = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, size, size);
+		gdk_pixbuf_fill(pixels, 0x00ff00ff);
+		pixbuf_renderer_set_pixbuf(pr, pixels, 0.0);
+		EXPECT_NEAR(pr->height, pr->viewport_height * 0.8, 1);
+		EXPECT_NEAR(pr->width, pr->height, 1);
+		}
+	options->slideshow.fit_size = 60;
+	ss->update_motion();
+	EXPECT_NEAR(pr->height, pr->viewport_height * 0.6, 1);
+
+	g_autoptr(GdkPixbuf) small = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 30, 30);
+	gdk_pixbuf_fill(small, 0x00ff00ff);
+	pixbuf_renderer_set_pixbuf(pr, small, 0.0);
+	delete ss;
+	EXPECT_EQ(pr->slideshow_fit, 0);
+	EXPECT_LE(pr->height, 30) << "Normal size after the slideshow";
+}
+
+TEST(DragFiles, WindowsFormat)
+{
+	g_autoptr(FileDataList) list = g_list_append(nullptr, file_data_new_simple("/a/ü.png"));
+	list = g_list_append(list, file_data_new_simple("/b.jpg"));
+	g_autoptr(GBytes) bytes = dnd_windows_file_drop(list);
+	gsize size;
+	const auto *data = static_cast<const guint8 *>(g_bytes_get_data(bytes, &size));
+	const char16_t names[] = u"\\a\\\u00fc.png\0\\b.jpg\0";
+	ASSERT_EQ(size, 20 + sizeof(names));
+	EXPECT_EQ(data[0], 20);
+	EXPECT_EQ(data[16], 1) << "UTF-16";
+	EXPECT_EQ(memcmp(data + 20, names, sizeof(names)), 0);
 }
 
 TEST_F(SlideshowTransitions, MotionRunsAndPausesWithSlideshow)
