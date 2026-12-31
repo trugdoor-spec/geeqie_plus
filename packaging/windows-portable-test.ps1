@@ -30,7 +30,7 @@ function Test-Run([string]$folder) {
     if (!$window.WaitForExit(30000)) { throw 'Geeqie did not quit' }
     $config = Join-Path $folder 'settings\config\geeqie\geeqierc.xml'
     if (!(Test-Path $config)) { throw "$config was not created" }
-    $shell = ([regex]'shell\.path = "([^"]*)"').Match((Get-Content -Raw $config)).Groups[1].Value
+    $shell = ([regex]'shell\.path = "([^"]*)"').Match((Get-Content -Raw $config)).Groups[1].Value.Replace('\\', '\')
     Write-Output "shell.path: $shell"
     if (($shell -replace '/', '\') -notlike "$folder\*") { throw 'The bundled shell is not used' }
     if (Test-Path $profileSettings) { throw "$profileSettings was created" }
