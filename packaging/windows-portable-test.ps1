@@ -28,6 +28,14 @@ function Test-Run([string]$folder) {
     }
     & (Join-Path $folder 'bin\geeqie.exe') --quit
     if (!$window.WaitForExit(30000)) { throw 'Geeqie did not quit' }
+    # The D-Bus helper exits shortly after its last client. Nothing may keep a USB drive in use.
+    foreach ($i in 0..60) {
+        $running = @(Get-Process | Where-Object { $_.Path -like "$folder\*" })
+        if (!$running) { break }
+        Write-Output "Still running after $i s: $($running.Name -join ', ')"
+        Start-Sleep 1
+    }
+    if ($running) { throw 'Processes keep running after Geeqie quits' }
     $config = Join-Path $folder 'settings\config\geeqie\geeqierc.xml'
     if (!(Test-Path $config)) { throw "$config was not created" }
     $shell = ([regex]'shell\.path = "([^"]*)"').Match((Get-Content -Raw $config)).Groups[1].Value.Replace('\\', '\')
