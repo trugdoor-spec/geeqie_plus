@@ -69,7 +69,7 @@ jobs:
         run: >-
           packaging/windows-portable-test.ps1
           -Zip build/geeqie-windows-x86_64-portable.zip
-          -Images "$PWD\doc\images"
+          -Images "$PWD\doc"
           -Screenshot "$PWD\build\portable.png"
 
       - name: Upload screenshot

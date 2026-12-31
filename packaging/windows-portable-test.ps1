@@ -7,8 +7,9 @@ $root = Join-Path ([IO.Path]::GetTempPath()) "geeqie portable $PID"
 $profileSettings = Join-Path $env:LOCALAPPDATA 'geeqie'
 if (Test-Path $profileSettings) { throw "$profileSettings exists before the test" }
 Expand-Archive $Zip $root
+Add-Type -Namespace Native -Name Window -MemberDefinition '[DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int index);'
 
-function Test-Run([string]$folder) {
+function Test-Run([string]$folder, [switch]$IncludeSubfolders) {
     Start-Process (Join-Path $folder 'Geeqie.exe') -ArgumentList "`"$Images`""
     $window = $null
     foreach ($i in 1..60) {
@@ -18,6 +19,10 @@ function Test-Run([string]$folder) {
         if ($window) { break }
     }
     if (!$window) { throw 'No Geeqie window appeared' }
+    # Windows snaps only windows with a native frame: WS_CAPTION, WS_THICKFRAME and WS_MAXIMIZEBOX.
+    $style = [Native.Window]::GetWindowLong($window.MainWindowHandle, -16)
+    if (($style -band 0xC50000) -ne 0xC50000) { throw ('The window can not be snapped, style 0x{0:X}' -f $style) }
+    if ($IncludeSubfolders) { & (Join-Path $folder 'bin\geeqie.exe') --action=include-subfolders }
     Start-Sleep 8
     if ($Screenshot) {
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -38,13 +43,14 @@ function Test-Run([string]$folder) {
     if ($running) { throw 'Processes keep running after Geeqie quits' }
     $config = Join-Path $folder 'settings\config\geeqie\geeqierc.xml'
     if (!(Test-Path $config)) { throw "$config was not created" }
+    if ((Get-Content -Raw $config) -notmatch 'include_subfolders = "true"') { throw 'The subfolder setting was not saved' }
     $shell = ([regex]'shell\.path = "([^"]*)"').Match((Get-Content -Raw $config)).Groups[1].Value.Replace('\\', '\')
     Write-Output "shell.path: $shell"
     if (($shell -replace '/', '\') -notlike "$folder\*") { throw 'The bundled shell is not used' }
     if (Test-Path $profileSettings) { throw "$profileSettings was created" }
 }
 
-Test-Run (Join-Path $root 'Geeqie-portable')
+Test-Run (Join-Path $root 'Geeqie-portable') -IncludeSubfolders
 # Settings must stay usable after the folder moves, as on a USB drive.
 Rename-Item (Join-Path $root 'Geeqie-portable') 'Moved'
 Test-Run (Join-Path $root 'Moved')
