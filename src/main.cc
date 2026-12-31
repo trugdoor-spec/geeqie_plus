@@ -1026,6 +1026,8 @@ gint main(gint argc, gchar *argv[])
 #ifdef _WIN32
 	g_autofree gchar *prefix = g_win32_get_package_installation_directory_of_module(nullptr);
 	portable = portable_mode_init(prefix);
+	// Windows can snap a window to the edges of the screen only if it draws the title bar itself.
+	g_setenv("GTK_CSD", "0", FALSE); // NOTRANSLATE: Environment variable.
 #endif
 	// A portable installation can run at the same time as an installed one.
 	const gchar *application_id = portable ? "org.geeqie.GeeqiePortable" : "org.geeqie.Geeqie"; // NOTRANSLATE: Application identifier.
