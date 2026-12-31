@@ -1816,6 +1816,9 @@ static void image_loader_sync_data(ImageLoader *il, gpointer old_data, gpointer 
 
 	if (g_signal_handlers_disconnect_by_func(G_OBJECT(il), (gpointer)image_load_done_cb, old_data))
 		g_signal_connect(G_OBJECT(il), "done", G_CALLBACK(image_load_done_cb), data);
+
+	if (g_signal_handlers_disconnect_by_func(G_OBJECT(il), (gpointer)image_load_size_prepared_cb, old_data))
+		g_signal_connect(G_OBJECT(il), "size-prepared", G_CALLBACK(image_load_size_prepared_cb), data);
 }
 
 /* this is more like a move function
