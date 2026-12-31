@@ -514,7 +514,8 @@ void set_theme_bg_color()
 
 			layout_window_foreach([&theme_color](LayoutWindow *lw)
 				{
-				image_background_set_color(lw->image, theme_color);
+				// In fullscreen the active image has its own color.
+				image_background_set_color(lw->full_screen ? lw->full_screen->normal_imd : lw->image, theme_color);
 				});
 			}
 		}
