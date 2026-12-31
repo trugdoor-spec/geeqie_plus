@@ -112,8 +112,11 @@ void slideshow_motion_start(SlideShow *ss, bool same_image, bool update = false)
 		milliseconds += 2 * std::clamp(options->slideshow.transition_duration, 50, 5000);
 		}
 
+	// Show the whole image for a moment at the end of a zoom out.
+	const gint64 settle_time = static_cast<gint64>(options->slideshow.delay) * G_USEC_PER_SEC / SLIDESHOW_SUBSECOND_PRECISION * 85 / 100;
+
 	const guint32 seed = update && pr->motion ? pr->motion->seed : g_random_int();
-	auto motion = SlideMotion::create(settings, seed, update && pr->motion ? pr->motion->at_rest : same_image, milliseconds * 1000);
+	auto motion = SlideMotion::create(settings, seed, update && pr->motion ? pr->motion->at_rest : same_image, milliseconds * 1000, settle_time);
 	if (update && pr->motion)
 		{
 		motion.elapsed = pr->motion->elapsed;

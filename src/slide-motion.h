@@ -66,6 +66,7 @@ struct SlideMotionPose
  *
  * The speed is constant for the expected duration. If the next image takes
  * longer to load, the movement slows down gradually instead of stopping.
+ * A zoom out ends earlier, so that the whole image is seen before the next one.
  */
 struct SlideMotion
 {
@@ -74,7 +75,9 @@ struct SlideMotion
 	bool fill = true;
 	bool at_rest = false; /**< starts at the normal position of an image that is already displayed */
 	guint32 seed = 0;
+	bool zoom = false; /**< one end is the normal position, which shows the whole image */
 	gint64 duration = 0; /**< expected display time in microseconds */
+	gint64 settle_time = 0; /**< when a zoom out has reached the normal position, or 0 for other movements */
 	gint64 elapsed = 0; /**< microseconds */
 	gint64 last_frame = 0; /**< frame clock time of the last advance() */
 	bool paused = false;
@@ -82,8 +85,9 @@ struct SlideMotion
 	/**
 	 * @param seed Selects the effects and directions, so that changed settings
 	 * can be applied to a slide without choosing different directions
+	 * @param settle_time When a zoom out has to be complete; 0 is the end of the duration
 	 */
-	static SlideMotion create(const SlideMotionSettings &settings, guint32 seed, bool at_rest, gint64 duration);
+	static SlideMotion create(const SlideMotionSettings &settings, guint32 seed, bool at_rest, gint64 duration, gint64 settle_time = 0);
 
 	/** Current pose, including the scale that is required to fill the edges */
 	[[nodiscard]] SlideMotionPose pose(const graphene_size_t &image, const graphene_size_t &viewport) const;

@@ -148,7 +148,7 @@
       <varlistentry>
         <term><guilabel>Zoom</guilabel>, <guilabel>Pan while zooming</guilabel></term>
         <listitem>
-          <para>Zoom in, out, or in a random direction. With Pan, the image is zoomed towards or away from a random corner area instead of the center, so that it also drifts.</para>
+          <para>Zoom in, out, or in a random direction. With Pan, the image is zoomed towards or away from a random corner area instead of the center, so that it also drifts. Zooming in starts with the whole image, and zooming out ends with it shortly before the next image. Other effects used at the same time fade away towards the whole image, so that it is straight and centered.</para>
         </listitem>
       </varlistentry>
       <varlistentry>

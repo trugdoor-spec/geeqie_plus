@@ -16,6 +16,9 @@ constexpr double TAIL_TIME = (1.0 - STEADY_PART) / STEADY_PART;
 /** The remaining movement is invisible after this multiple of the expected display time */
 constexpr double TAIL_END = 1.0 + (8.0 * TAIL_TIME);
 
+/** Part of a zoom out before it slows down to stop at the whole image */
+constexpr double SETTLE_STEADY = 0.6;
+
 /** Time for background work after each frame, in microseconds, unless it finishes earlier */
 constexpr gint64 BACKGROUND_TIME = 50000;
 
@@ -35,6 +38,15 @@ double radians(double degrees)
 double interpolate(double from, double to, double progress)
 {
 	return from + ((to - from) * progress);
+}
+
+/** Constant speed followed by a constant slowdown to a stop */
+double settle_progress(double time)
+{
+	constexpr double speed = 2.0 / (1.0 + SETTLE_STEADY);
+	if (time <= SETTLE_STEADY) return speed * time;
+	if (time >= 1.0) return 1.0;
+	return 1.0 - (speed * (1.0 - time) * (1.0 - time) / (2.0 * (1.0 - SETTLE_STEADY)));
 }
 
 } // namespace
@@ -79,7 +91,7 @@ double SlideMotionPose::covering_scale(const graphene_size_t &image, const graph
 	return required;
 }
 
-SlideMotion SlideMotion::create(const SlideMotionSettings &settings, guint32 seed, bool at_rest, gint64 duration)
+SlideMotion SlideMotion::create(const SlideMotionSettings &settings, guint32 seed, bool at_rest, gint64 duration, gint64 settle_time)
 {
 	SlideMotion motion;
 	motion.fill = settings.fill;
@@ -117,6 +129,7 @@ SlideMotion SlideMotion::create(const SlideMotionSettings &settings, guint32 see
 			}
 		}
 
+	const bool out = !at_rest && (settings.zoom == SLIDE_MOTION_ZOOM_OUT || (settings.zoom == SLIDE_MOTION_RANDOM && zoom_out));
 	if (zoom)
 		{
 		const double scale = 1.0 + (std::clamp(settings.zoom_strength, SLIDE_MOTION_STRENGTH_MIN, SLIDE_MOTION_STRENGTH_MAX) / 100.0);
@@ -129,8 +142,7 @@ SlideMotion SlideMotion::create(const SlideMotionSettings &settings, guint32 see
 			zoomed.x = pan_x * strength * (1.0 - scale);
 			zoomed.y = pan_y * strength * (1.0 - scale);
 			}
-		const bool out = settings.zoom == SLIDE_MOTION_ZOOM_OUT || (settings.zoom == SLIDE_MOTION_RANDOM && zoom_out);
-		(out && !at_rest ? motion.from : motion.to) = zoomed;
+		(out ? motion.from : motion.to) = zoomed;
 		}
 	if (glide)
 		{
@@ -156,17 +168,41 @@ SlideMotion SlideMotion::create(const SlideMotionSettings &settings, guint32 see
 		}
 	if (at_rest) motion.from = SlideMotionPose();
 
+	if (zoom)
+		{
+		// The other effects belong to the enlarged end, so that the whole image
+		// is visible at the other one.
+		SlideMotionPose &enlarged = out ? motion.from : motion.to;
+		SlideMotionPose &whole = out ? motion.to : motion.from;
+		if (enlarged.roll == 0.0) enlarged.roll = whole.roll;
+		if (std::hypot(whole.pitch, whole.yaw) > std::hypot(enlarged.pitch, enlarged.yaw))
+			{
+			enlarged.pitch = whole.pitch;
+			enlarged.yaw = whole.yaw;
+			}
+		whole = SlideMotionPose();
+		motion.zoom = true;
+		if (out) motion.settle_time = settle_time > 0 ? std::min(settle_time, motion.duration) : motion.duration;
+		}
+
 	return motion;
 }
 
 SlideMotionPose SlideMotion::pose(const graphene_size_t &image, const graphene_size_t &viewport) const
 {
 	const double time = duration > 0 ? static_cast<double>(elapsed) / duration : TAIL_END;
-	const double progress = time <= 1.0 ? STEADY_PART * time
+	const double progress = settle_time > 0 ? settle_progress(static_cast<double>(elapsed) / settle_time)
+	                      : time <= 1.0 ? STEADY_PART * time
 	                                    : 1.0 - ((1.0 - STEADY_PART) * std::exp(-(time - 1.0) / TAIL_TIME));
 	double from_scale = from.scale;
 	double to_scale = to.scale;
-	if (fill)
+	if (fill && zoom)
+		{
+		// Only the enlarged end needs to be larger. The normal position fills the edges.
+		from_scale *= from.covering_scale(image, viewport);
+		to_scale *= to.covering_scale(image, viewport);
+		}
+	else if (fill)
 		{
 		// The same factor for both ends keeps a tilt from looking like a zoom.
 		const double from_factor = from.covering_scale(image, viewport) / from.scale;
@@ -189,7 +225,7 @@ SlideMotionPose SlideMotion::pose(const graphene_size_t &image, const graphene_s
 
 bool SlideMotion::finished() const
 {
-	return elapsed >= duration * TAIL_END;
+	return settle_time > 0 ? elapsed >= settle_time : elapsed >= duration * TAIL_END;
 }
 
 void SlideMotion::advance(gint64 frame_time)

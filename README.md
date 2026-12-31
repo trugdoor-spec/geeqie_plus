@@ -22,6 +22,7 @@ warning.
 ### Slideshow effects
 
 * Photos can slowly zoom, pan, glide, tilt or tilt in 3D while they are shown. Each photo gets a random mix of the effects you choose, or all of them.
+* Zooming out ends with the whole photo in view, straight and centered; zooming in starts from it.
 * A control panel adjusts the effects, display time and transitions while the slideshow runs, also in fullscreen. Changes appear on the current photo straight away.
 * **Subtle** and **Lively** presets give you a quick start.
 * Cross-fades are smoother, especially on 4K screens.

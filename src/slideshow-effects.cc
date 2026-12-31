@@ -261,6 +261,7 @@ GtkWidget *effects_new(EffectsWindow *ew)
 	gtk_widget_set_halign(ew->zoom_direction, GTK_ALIGN_START);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(ew->zoom_direction), GTK_ACCESSIBLE_PROPERTY_LABEL, _("Zoom direction"), -1);
 	auto *zoom = gtk_check_button_new_with_mnemonic(_("_Zoom"));
+	gtk_widget_set_tooltip_text(zoom, _("Zoom in from the whole image, or out until the whole image is visible"));
 	const auto set_zoom = [zoom, ew]()
 		{
 		options->slideshow.motion = gtk_check_button_get_active(GTK_CHECK_BUTTON(zoom))

@@ -369,14 +369,61 @@ TEST(SlideMotionTest, DisplayedImageStartsAtRest)
 	EXPECT_NE(motion.to.roll, 0);
 }
 
+TEST(SlideMotionTest, ZoomOutEndsWithWholeImage)
+{
+	SlideMotionSettings settings;
+	settings.glide = settings.tilt = settings.tilt_3d = true;
+	settings.tilt_angle = 5;
+	settings.tilt_3d_angle = 10;
+	for (const bool fill : {true, false})
+		for (const auto mode : {SLIDE_MOTION_ZOOM_OUT, SLIDE_MOTION_ZOOM_IN})
+			for (guint32 seed = 0; seed < 100; ++seed)
+				{
+				SCOPED_TRACE(seed);
+				settings.fill = fill;
+				settings.zoom = mode;
+				settings.combine = true;
+				auto motion = SlideMotion::create(settings, seed, false, 1000, 800);
+				const bool out = mode == SLIDE_MOTION_ZOOM_OUT;
+				motion.elapsed = out ? 800 : 0;
+				const auto whole = motion.pose(motion_image, motion_viewport);
+				EXPECT_NEAR(whole.scale, 1.0, 1e-9);
+				EXPECT_DOUBLE_EQ(whole.x, 0);
+				EXPECT_DOUBLE_EQ(whole.y, 0);
+				EXPECT_FALSE(whole.rotated());
+				EXPECT_EQ(motion.finished(), out);
+
+				motion.elapsed = out ? 0 : 800;
+				const auto enlarged = motion.pose(motion_image, motion_viewport);
+				EXPECT_GT(enlarged.scale, 1.04);
+				EXPECT_NE(enlarged.roll, 0);
+				EXPECT_NE(enlarged.yaw, 0);
+
+				// The size changes smoothly in one direction.
+				double previous = enlarged.scale;
+				double previous_step = 0;
+				for (int elapsed = 8; out && elapsed <= 1000; elapsed += 8)
+					{
+					motion.elapsed = elapsed;
+					const double scale = motion.pose(motion_image, motion_viewport).scale;
+					const double step = previous - scale;
+					EXPECT_GE(step, -1e-9) << elapsed;
+					if (elapsed > 8)
+						{
+						EXPECT_NEAR(step, previous_step, 0.001) << elapsed;
+						}
+					previous_step = step;
+					previous = scale;
+					}
+				}
+}
+
 TEST(SlideMotionTest, ChangedSettingsKeepDirections)
 {
 	SlideMotionSettings settings;
 	settings.tilt = settings.glide = settings.combine = true;
 	const auto before = SlideMotion::create(settings, 42, false, 1000);
 	settings.tilt_angle = 4;
-	settings.zoom = SLIDE_MOTION_ZOOM_IN;
-	settings.pan = false;
 	const auto after = SlideMotion::create(settings, 42, false, 1000);
 	EXPECT_DOUBLE_EQ(after.from.roll, before.from.roll * 2);
 	EXPECT_DOUBLE_EQ(after.to.roll, before.to.roll * 2);
