@@ -119,14 +119,16 @@ void color_label_cell_data(GtkTreeViewColumn *view_column, GtkCellRenderer *rend
 {
 	g_object_set(renderer, "cell-background-set", FALSE, nullptr);
 	if (!options->color_labels.enabled) return;
-	auto *view = gtk_tree_view_column_get_tree_view(view_column);
-	if (view && gtk_tree_selection_iter_is_selected(gtk_tree_view_get_selection(GTK_TREE_VIEW(view)), iter)) return;
 	FileData *fd = nullptr;
 	gtk_tree_model_get(model, iter, GPOINTER_TO_INT(column), &fd, -1);
 	// GTK also invokes cell-data functions while measuring offscreen rows.
 	// Never read metadata here; the viewport idle loads visible labels instead.
 	const int index = color_label_index(fd && fd->color_label_version == fd->version ? fd->color_label : nullptr);
-	if (index)
+	if (!index) return;
+
+	// Finding the path of a row takes time proportional to its position, so do this only for labeled rows.
+	auto *view = gtk_tree_view_column_get_tree_view(view_column);
+	if (!view || !gtk_tree_selection_iter_is_selected(gtk_tree_view_get_selection(GTK_TREE_VIEW(view)), iter))
 		{
 		GdkRGBA color;
 		gdk_rgba_parse(&color, color_label_color(index));

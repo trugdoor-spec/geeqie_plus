@@ -42,6 +42,7 @@ unit_test_sources = files(
 'image-color-profile.cc',
 'image-crop.cc',
 'keyboard-shortcuts.cc',
+'indexed-tree-store.cc',
 'keyword-tree.cc',
 'layout-config.cc',
 'layout-image-navigation.cc',
@@ -79,6 +80,7 @@ unit_test_sources = files(
 'view-file-selection.cc',
 'view-file-thumbnail.cc',
 'view-file-list.cc',
+'view-file-list-size.cc',
 'window-placement.cc')
 
 if conf_data.get('HAVE_EXIV2', 0) == 1

@@ -37,6 +37,10 @@
 
 #include <glib.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include "cache.h"
 #include "filefilter.h"
 #include "main.h"
@@ -53,6 +57,18 @@
 
 namespace
 {
+
+#ifdef _WIN32
+/** @returns The attributes of a file, or 0 if it can not be read */
+DWORD file_attributes(const gchar *path)
+{
+	g_autofree gunichar2 *wide_path = g_utf8_to_utf16(path, -1, nullptr, nullptr, nullptr);
+	if (!wide_path) return 0;
+
+	const DWORD attributes = GetFileAttributesW(reinterpret_cast<LPCWSTR>(wide_path));
+	return attributes == INVALID_FILE_ATTRIBUTES ? 0 : attributes;
+}
+#endif
 
 /**
  * @brief Position of a file in the random order selected by seed
@@ -219,19 +235,32 @@ gboolean FileData::FileList::read_list_real(const gchar *dir_path, GList **files
 		stat_func = lstat;
 #endif
 
+#ifndef _WIN32
+	g_autofree gchar *hidden_list = g_build_filename(pathl, ".hidden", NULL); // NOTRANSLATE: File name.
+	const gboolean has_hidden_list = g_file_test(hidden_list, G_FILE_TEST_EXISTS);
+#endif
+
 	while ((dir = readdir(dp)) != nullptr)
 		{
 		const gchar *name = dir->d_name;
 		g_autofree gchar *filepath = g_build_filename(pathl, name, NULL);
 
-		if (!options->file_filter.show_hidden_files && is_hidden_file(filepath))
+#ifdef _WIN32
+		// Opening each file several times is slow on Windows, so get what is needed at once.
+		const DWORD attributes = file_attributes(filepath);
+		if (!options->file_filter.show_hidden_files &&
+		    (options->file_filter.dot_prefix_hidden_files ? is_hidden_file(filepath) : (attributes & FILE_ATTRIBUTE_HIDDEN) != 0))
+#else
+		// Other files are hidden only if the folder has a list of them.
+		if (!options->file_filter.show_hidden_files && (name[0] == '.' || has_hidden_list) && is_hidden_file(filepath))
+#endif
 			{
 			continue;
 			}
 
 		struct stat ent_sbuf;
 #ifdef _WIN32
-		if (!follow_symlinks && g_file_test(filepath, G_FILE_TEST_IS_SYMLINK)) continue;
+		if (!follow_symlinks && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) && g_file_test(filepath, G_FILE_TEST_IS_SYMLINK)) continue;
 #endif
 		if (stat_func(filepath, &ent_sbuf) >= 0)
 			{
@@ -258,7 +287,7 @@ gboolean FileData::FileList::read_list_real(const gchar *dir_path, GList **files
 						if (!file_data_is_metadata_sidecar(fd))
 							file_data_basename_hash_insert(basename_hash, fd);
 						else
-							metadata_files = g_list_append(metadata_files, fd);
+							metadata_files = g_list_prepend(metadata_files, fd);
 						}
 					}
 				}
@@ -276,6 +305,7 @@ gboolean FileData::FileList::read_list_real(const gchar *dir_path, GList **files
 
 	if (metadata_files)
 		{
+		metadata_files = g_list_reverse(metadata_files);
 		g_list_foreach(metadata_files,file_data_basename_hash_insert_cb,basename_hash);
 		g_list_free(metadata_files);
 		}
@@ -353,7 +383,7 @@ gboolean FileData::FileList::read_list_real_all(const gchar *dir_path, GList **f
 
 		struct stat ent_sbuf;
 #ifdef _WIN32
-		if (!follow_symlinks && g_file_test(filepath, G_FILE_TEST_IS_SYMLINK)) continue;
+		if (!follow_symlinks && (file_attributes(filepath) & FILE_ATTRIBUTE_REPARSE_POINT) && g_file_test(filepath, G_FILE_TEST_IS_SYMLINK)) continue;
 #endif
 		if (stat_func(filepath, &ent_sbuf) >= 0)
 			{
@@ -379,7 +409,7 @@ gboolean FileData::FileList::read_list_real_all(const gchar *dir_path, GList **f
 						if (!file_data_is_metadata_sidecar(fd))
 							file_data_basename_hash_insert(basename_hash, fd);
 						else
-							metadata_files = g_list_append(metadata_files, fd);
+							metadata_files = g_list_prepend(metadata_files, fd);
 						}
 					}
 				}
@@ -397,6 +427,7 @@ gboolean FileData::FileList::read_list_real_all(const gchar *dir_path, GList **f
 
 	if (metadata_files)
 		{
+		metadata_files = g_list_reverse(metadata_files);
 		g_list_foreach(metadata_files,file_data_basename_hash_insert_cb,basename_hash);
 		g_list_free(metadata_files);
 		}
