@@ -105,6 +105,27 @@ GList *dnd_file_list_from_files(GdkFileList *files)
 	return g_list_reverse(list);
 }
 
+GBytes *dnd_windows_file_drop(GList *list)
+{
+	// DROPFILES: offset of the names, position of the drop, position is outside of
+	// the client area, names are UTF-16. The last name is followed by an empty one.
+	const guint32 header[] = {GUINT32_TO_LE(20), 0, 0, 0, GUINT32_TO_LE(1)};
+	static_assert(sizeof(header) == 20);
+	auto *drop = g_byte_array_new();
+	g_byte_array_append(drop, reinterpret_cast<const guint8 *>(header), sizeof(header));
+	constexpr gunichar2 end = 0;
+	for (GList *work = list; work; work = work->next)
+		{
+		g_autofree gchar *path = g_strdelimit(g_strdup(static_cast<FileData *>(work->data)->path), "/", '\\');
+		glong length = 0;
+		g_autofree gunichar2 *name = g_utf8_to_utf16(path, -1, nullptr, &length, nullptr);
+		if (!name || length == 0) continue;
+		g_byte_array_append(drop, reinterpret_cast<const guint8 *>(name), (length + 1) * sizeof(end));
+		}
+	g_byte_array_append(drop, reinterpret_cast<const guint8 *>(&end), sizeof(end));
+	return g_byte_array_free_to_bytes(drop);
+}
+
 GdkContentProvider *dnd_file_list_content_provider(GList *list)
 {
 	g_autofree gchar *uri_text = uri_text_from_filelist(list);
@@ -119,6 +140,10 @@ GdkContentProvider *dnd_file_list_content_provider(GList *list)
 
 	GdkFileList *file_list = gdk_file_list_new_from_array(reinterpret_cast<GFile **>(files->pdata), files->len);
 	g_autoptr(GBytes) bytes = g_bytes_new(uri_text, strlen(uri_text));
+#ifdef G_OS_WIN32
+	g_autoptr(GBytes) drop = dnd_windows_file_drop(list);
+	dnd_windows_offer_files(drop);
+#endif
 	GdkContentProvider *providers[] = {
 		gdk_content_provider_new_typed(GDK_TYPE_FILE_LIST, file_list),
 		gdk_content_provider_new_for_bytes("text/uri-list", bytes)

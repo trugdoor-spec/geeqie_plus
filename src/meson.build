@@ -374,7 +374,7 @@ if conf_data.get('HAVE_WEBP', 0) == 1
 endif
 
 if host_machine.system() == 'windows'
-    main_sources += files('signal-handler-win32.cc', 'win32-compat.h')
+    main_sources += files('dnd-win32.cc', 'signal-handler-win32.cc', 'win32-compat.h')
 endif
 
 code_sources += main_sources
@@ -402,9 +402,17 @@ subdir('view-file')
 
 project_sources += code_sources + macos_window_sources
 
+ole_dep = []
+# File names are UTF-8 only if the manifest of the program says so.
+if host_machine.system() == 'windows'
+    project_sources += import('windows').compile_resources('geeqie.rc', depend_files : 'geeqie.manifest')
+    ole_dep = [cc.find_library('ole32'), cc.find_library('shell32'), cc.find_library('uuid')]
+endif
+
 geeqie_exe = executable('geeqie', project_sources,
 dependencies : [
 gtk_dep,
+ole_dep,
 appkit_dep,
 ddjvuapi_dep,
 exiv2_dep,

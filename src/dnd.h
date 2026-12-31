@@ -33,6 +33,12 @@ using DndTextCallback = void (*)(GdkDrop *drop, const gchar *text, gpointer data
 GList *dnd_file_list_from_uri_text(const gchar *text);
 GList *dnd_file_list_from_files(GdkFileList *files);
 GdkContentProvider *dnd_file_list_content_provider(GList *list);
+/** @brief Contents of the Windows clipboard format CF_HDROP */
+GBytes *dnd_windows_file_drop(GList *list);
+#ifdef G_OS_WIN32
+/** @brief Offer files, as returned by dnd_windows_file_drop(), to other programs in the drag that begins now */
+void dnd_windows_offer_files(GBytes *drop);
+#endif
 GdkContentFormats *dnd_file_drop_formats(gboolean include_text = FALSE);
 GdkDragAction dnd_requested_action(GtkDropTargetAsync *target, GdkDrop *drop);
 GdkDragAction dnd_action_from_modifiers(GdkModifierType state);
