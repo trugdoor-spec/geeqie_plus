@@ -30,6 +30,13 @@
       from the context menu.
     </para>
     <para>
+      To include the images from all subfolders, select
+      <emphasis role="bold">Include Subfolders</emphasis>
+      from the
+      <emphasis role="bold">View</emphasis>
+      menu, or click the button next to the sort method in the status bar. Subfolders are read in the background, so images from a large folder appear in steps. Hold the mouse pointer over a file name in the list to see its folder.
+    </para>
+    <para>
       <emphasis role="underline"><link linkend="GuideOptionsFiltering">Grouped sidecar files</link></emphasis>
       are represented by the main file with an expander. Clicking on the expander shows sidecar files.
     </para>

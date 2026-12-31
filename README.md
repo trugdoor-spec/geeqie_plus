@@ -35,6 +35,17 @@ the panel. Nothing moves if animations are turned off in your system settings.
 Choose **Random** as the sort order to shuffle the file list itself, not just
 the slideshow.
 
+### Images from subfolders
+
+Click the button next to the sort order, or choose **View > Files and Folders >
+Include Subfolders**, to list the images from all subfolders too. Combined with
+the random sort order, a slideshow shuffles a whole photo collection.
+
+### Large folders and Windows snapping
+
+Folders with thousands of photos open much faster. On Windows, the window has a
+normal title bar, so it can be dragged to the edges of the screen to snap it.
+
 ### Portable Windows version
 
 Settings, collections and thumbnails stay in a `settings` folder next to the

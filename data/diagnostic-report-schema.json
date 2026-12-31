@@ -261,6 +261,7 @@
     "src/layout.cc::layout_write_attributes::file_view_type": "layout.file_view_type",
     "src/layout.cc::layout_write_attributes::ignore_alpha": "layout.ignore_alpha",
     "src/layout.cc::layout_write_attributes::show_directory_date": "layout.show_directory_date",
+    "src/layout.cc::layout_write_attributes::include_subfolders": "layout.include_subfolders",
     "src/layout.cc::layout_write_attributes::show_file_filter": "layout.show_file_filter",
     "src/layout.cc::layout_write_attributes::show_marks": "layout.show_marks",
     "src/layout.cc::layout_write_attributes::show_thumbnails": "layout.show_thumbnails",

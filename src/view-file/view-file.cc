@@ -62,6 +62,7 @@
 #include "view-dir.h"
 #include "view-file/view-file-icon.h"
 #include "view-file/view-file-list.h"
+#include "view-file/view-file-subfolders.h"
 #include "view-file/view-file-thumbnail.h"
 #include "window.h"
 
@@ -1957,6 +1958,7 @@ gboolean vf_read_source(ViewFile *vf, GList **list)
 				}
 			work = next;
 			}
+		vf_subfolders_append(vf, list);
 		return result;
 		}
 
@@ -2000,8 +2002,8 @@ gint vf_filelist_compare(ViewFile *vf, const FileData *a, const FileData *b)
 		return g_strcmp0(a->path, b->path);
 		}
 	const gint result = filelist_sort_compare_filedata(a, b, &vf->sort);
-	if (result || !vf->collection) return result;
-	/* A collection can contain identical basenames from different directories. */
+	if (result) return result;
+	/* Collections and subfolders can contain identical basenames in different directories. */
 	return vf->sort.ascending ? g_strcmp0(a->path, b->path) : g_strcmp0(b->path, a->path);
 }
 
@@ -2023,6 +2025,7 @@ gboolean vf_set_collection(ViewFile *vf, CollectionData *cd)
 	vf_star_stop(vf);
 	vf_select_none(vf);
 	vf_collection_release(vf);
+	vf_subfolders_start(vf, nullptr);
 	file_data_unref(vf->dir_fd);
 	vf->dir_fd = nullptr;
 	vf->source = FileViewSource::COLLECTION;
@@ -2060,6 +2063,15 @@ gboolean vf_refresh(ViewFile *vf)
 	return ret;
 }
 
+void vf_include_subfolders_set(ViewFile *vf, gboolean enable)
+{
+	if (vf_subfolders_shown(vf) == enable) return;
+
+	vf_subfolders_set(vf, enable);
+	if (vf->dir_fd) vf_refresh(vf);
+	vf_send_update(vf);
+}
+
 gboolean vf_set_fd(ViewFile *vf, FileData *dir_fd)
 {
 	if (!dir_fd) return FALSE;
@@ -2067,6 +2079,7 @@ gboolean vf_set_fd(ViewFile *vf, FileData *dir_fd)
 	vf_marks_load_cancel(vf);
 	vf_collection_release(vf);
 	vf_collection_actions_update(vf);
+	vf_subfolders_start(vf, dir_fd);
 	gboolean ret;
 
 	switch (vf->type)
@@ -2082,6 +2095,7 @@ gboolean vf_set_fd(ViewFile *vf, FileData *dir_fd)
 static void vf_destroy_cb(GtkWidget *, gpointer data)
 {
 	auto vf = static_cast<ViewFile *>(data);
+	vf_subfolders_set(vf, FALSE);
 	vf_marks_load_cancel(vf);
 	if (vf->type == FILEVIEW_ICON) vficon_scroll_cancel(vf);
 	vf_thumbnail_destroy(vf);
@@ -3398,7 +3412,18 @@ void vf_notify_cb(FileData *fd, NotifyType type, gpointer data)
 	if (vf->marks_enabled) interested = static_cast<NotifyType>(interested | NOTIFY_MARKS | NOTIFY_METADATA);
 	/** @FIXME NOTIFY_METADATA should be checked by the keyword-to-mark functions and converted to NOTIFY_MARKS only if there was a change */
 
-	if (!(type & interested) || vf->refresh_idle_id) return;
+	if (!(type & interested)) return;
+	if (vf->refresh_idle_id)
+		{
+		// The pending refresh reads only the subfolders that changed.
+		vf_subfolders_changed(vf, fd->path);
+		if ((type & NOTIFY_CHANGE) && fd->change)
+			{
+			vf_subfolders_changed(vf, fd->change->dest);
+			vf_subfolders_changed(vf, fd->change->source);
+			}
+		return;
+		}
 	const gboolean label_update = type == NOTIFY_METADATA && !vf->color_label_filter && !options->rating_filter && !options->show_star_rating && !vf->marks_enabled;
 	if (vf->collection)
 		{
@@ -3416,7 +3441,8 @@ void vf_notify_cb(FileData *fd, NotifyType type, gpointer data)
 		}
 	if (!vf->dir_fd) return;
 
-	refresh = (fd == vf->dir_fd);
+	const gboolean subfolder_changed = vf_subfolders_changed(vf, fd->path);
+	refresh = (fd == vf->dir_fd) || subfolder_changed;
 
 	if (!refresh)
 		{
@@ -3426,6 +3452,9 @@ void vf_notify_cb(FileData *fd, NotifyType type, gpointer data)
 
 	if ((type & NOTIFY_CHANGE) && fd->change)
 		{
+		if (vf_subfolders_changed(vf, fd->change->dest)) refresh = TRUE;
+		if (vf_subfolders_changed(vf, fd->change->source)) refresh = TRUE;
+
 		if (!refresh && fd->change->dest)
 			{
 			g_autofree gchar *dest_base = remove_level_from_path(fd->change->dest);

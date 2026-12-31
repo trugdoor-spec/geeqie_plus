@@ -76,6 +76,7 @@
 #include "ui-utildlg.h"
 #include "view-dir.h"
 #include "view-file.h"
+#include "view-file/view-file-subfolders.h"
 #include "window-position.h"
 #include "window.h"
 
@@ -153,6 +154,7 @@ void layout_load_attributes(LayoutOptions &lop, const gchar **attribute_names, c
 		if (READ_BOOL(lop, dir_view_list_sort.case_sensitive)) continue;
 		if (READ_BOOL(lop, show_marks)) continue;
 		if (READ_BOOL(lop, show_file_filter)) continue;
+		if (READ_BOOL(lop, include_subfolders)) continue;
 		if (READ_BOOL(lop, show_thumbnails)) continue;
 		if (READ_BOOL(lop, show_directory_date)) continue;
 		if (READ_INT_CLAMP(lop, shortcuts_icon_size, 16, 256)) continue;
@@ -287,6 +289,7 @@ LayoutOptions init_layout_options(const gchar **attribute_names, const gchar **a
 	lop.shortcuts_grid = TRUE;
 	lop.show_marks = FALSE;
 	lop.show_file_filter = FALSE;
+	lop.include_subfolders = FALSE;
 	lop.show_thumbnails = FALSE;
 	lop.style = 0;
 	lop.show_info_pixel = FALSE;
@@ -1343,6 +1346,17 @@ static void layout_status_setup(LayoutWindow *lw, GtkWidget *box, gboolean small
 	lw->info_sort = layout_sort_button(lw, hbox);
 	gtk_widget_set_tooltip_text(lw->info_sort, _("Select sort order"));
 
+	GtkWidget *subfolders_frame = gtk_frame_new(nullptr);
+	DEBUG_NAME(subfolders_frame);
+	gtk_widget_add_css_class(subfolders_frame, "frame");
+	gtk_box_append(GTK_BOX(hbox), subfolders_frame);
+	GtkWidget *subfolders_button = gtk_toggle_button_new();
+	gtk_button_set_child(GTK_BUTTON(subfolders_button), ui_image_new_from_icon_name(PIXBUF_INLINE_ICON_SUBFOLDERS));
+	gtk_widget_add_css_class(subfolders_button, "flat");
+	gtk_widget_set_tooltip_text(subfolders_button, _("Include images from subfolders"));
+	gtk_actionable_set_detailed_action_name(GTK_ACTIONABLE(subfolders_button), "win.main-win-include-subfolders");
+	gtk_frame_set_child(GTK_FRAME(subfolders_frame), subfolders_button);
+
 	lw->info_status = layout_status_label(nullptr, lw->info_box, TRUE, 0, (!small_format));
 	DEBUG_NAME(lw->info_status);
 	gtk_widget_set_tooltip_text(lw->info_status, _("Folder contents (files selected)\nSlideshow [time interval]"));
@@ -1452,6 +1466,7 @@ static GtkWidget *layout_list_new(LayoutWindow *lw)
 	vf_set_thumb_status_func(lw->vf, layout_list_thumb_cb, lw);
 
 	vf_marks_set(lw->vf, lw->options.show_marks);
+	vf_include_subfolders_set(lw->vf, lw->options.include_subfolders);
 
 	layout_list_sync_thumb(lw);
 	layout_list_sync_file_filter(lw);
@@ -1957,6 +1972,7 @@ void layout_refresh(LayoutWindow *lw)
 
 	DEBUG_LOG(DebugCategory::UI, 2, "layout refresh"); // NOTRANSLATE: Diagnostic message.
 
+	if (lw->vf) vf_subfolders_rescan(lw->vf);
 	layout_refresh_lists(lw);
 
 	if (lw->image) layout_image_refresh(lw);
@@ -1984,6 +2000,18 @@ void layout_file_filter_set(LayoutWindow *lw, gboolean enable)
 
 	layout_util_sync_file_filter(lw);
 	layout_list_sync_file_filter(lw);
+}
+
+void layout_include_subfolders_set(LayoutWindow *lw, gboolean enable)
+{
+	if (!layout_valid(&lw)) return;
+
+	if (lw->options.include_subfolders == enable) return;
+
+	lw->options.include_subfolders = enable;
+
+	layout_util_sync_include_subfolders(lw);
+	if (lw->vf) vf_include_subfolders_set(lw->vf, enable);
 }
 
 void layout_marks_set(LayoutWindow *lw, gboolean enable)
@@ -3645,6 +3673,7 @@ static void layout_write_attributes(const LayoutOptions &lop, RcString &rc)
 	WRITE_NL(); WRITE_BOOL(lop, dir_view_list_sort.case_sensitive);
 	WRITE_NL(); WRITE_BOOL(lop, show_marks);
 	WRITE_NL(); WRITE_BOOL(lop, show_file_filter);
+	WRITE_NL(); WRITE_BOOL(lop, include_subfolders);
 	WRITE_NL(); WRITE_BOOL(lop, show_thumbnails);
 	WRITE_NL(); WRITE_BOOL(lop, show_directory_date);
 	WRITE_NL(); WRITE_INT(lop, shortcuts_icon_size);

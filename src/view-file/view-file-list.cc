@@ -52,6 +52,7 @@
 #include "ui-menu.h"
 #include "ui-tree-edit.h"
 #include "utilops.h"
+#include "view-file-subfolders.h"
 #include "view-file-thumbnail.h"
 #include "view-file.h"
 
@@ -256,12 +257,12 @@ static gboolean vflist_filename_tooltip_cb(GtkWidget *widget, gint x, gint y, gb
 	const gchar *label_text = options->color_labels.enabled ? color_label_read(fd) : "";
 	if (*label_text)
 		{
-		g_autofree gchar *text = g_strdup_printf(_("%s\nColor label: %s"), vf->collection ? fd->path : name, label_text);
+		g_autofree gchar *text = g_strdup_printf(_("%s\nColor label: %s"), vf->collection || vf_subfolders_shown(vf) ? fd->path : name, label_text);
 		gtk_tooltip_set_text(tooltip, text);
 		gtk_tree_view_set_tooltip_row(tree_view, tooltip, path);
 		return TRUE;
 		}
-	if (vf->collection)
+	if (vf->collection || vf_subfolders_shown(vf))
 		{
 		gtk_tooltip_set_text(tooltip, fd->path);
 		gtk_tree_view_set_tooltip_row(tree_view, tooltip, path);

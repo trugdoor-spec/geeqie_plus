@@ -90,6 +90,7 @@ constexpr PixbufInline inline_pixbuf_data[] = {
 	{ PIXBUF_INLINE_ICON_SELECT_NONE,       "gq-icon-select-none" },
 	{ PIXBUF_INLINE_ICON_SELECT_RECTANGLE,  "gq-icon-select-rectangle" },
 	{ PIXBUF_INLINE_ICON_SORT,              "gq-icon-sort" },
+	{ PIXBUF_INLINE_ICON_SUBFOLDERS,        "gq-icon-subfolders" },
 	{ PIXBUF_INLINE_ICON_THUMB,             "gq-icon-thumb" },
 	{ PIXBUF_INLINE_ICON_TOOLS,             "gq-icon-tools" },
 	{ PIXBUF_INLINE_ICON_VIEW,              "gq-icon-view" },

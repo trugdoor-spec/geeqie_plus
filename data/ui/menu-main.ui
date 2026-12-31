@@ -716,6 +716,10 @@
             <attribute name="action">win.main-win-thumbnails</attribute>
             <attribute name="label" translatable="yes">Show _Thumbnails</attribute>
           </item>
+          <item>
+            <attribute name="action">win.main-win-include-subfolders</attribute>
+            <attribute name="label" translatable="yes">Include Su_bfolders</attribute>
+          </item>
         </section>
         <section>
           <item>

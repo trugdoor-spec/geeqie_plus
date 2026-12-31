@@ -78,6 +78,7 @@ struct LayoutOptions
 	gboolean show_thumbnails;
 	gboolean show_marks;
 	gboolean show_file_filter;
+	gboolean include_subfolders; /**< show the images from subfolders in the file list */
 	gboolean show_directory_date;
 	gint shortcuts_icon_size; /**< logical pixels */
 	gboolean shortcuts_grid;
@@ -346,6 +347,7 @@ void layout_refresh(LayoutWindow *lw);
 void layout_thumb_set(LayoutWindow *lw, gboolean enable);
 
 void layout_marks_set(LayoutWindow *lw, gboolean enable);
+void layout_include_subfolders_set(LayoutWindow *lw, gboolean enable);
 
 void layout_file_filter_set(LayoutWindow *lw, gboolean enable);
 

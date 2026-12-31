@@ -60,6 +60,8 @@ SPDX-License-Identifier: GPL-2.0-or-later
     <file>gq-icon-sort.svg</file>
     <file>gq-icon-split-pane-sync-dark.svg</file>
     <file>gq-icon-split-pane-sync.svg</file>
+    <file>gq-icon-subfolders-dark.svg</file>
+    <file>gq-icon-subfolders.svg</file>
     <file>gq-icon-thumb-dark.svg</file>
     <file>gq-icon-thumb.svg</file>
     <file>gq-icon-tools.svg</file>

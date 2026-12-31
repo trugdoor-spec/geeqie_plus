@@ -42,6 +42,7 @@ void layout_keyboard_init(LayoutWindow *lw, GtkWidget *window);
 bool layout_handle_user_defined_mouse_buttons(LayoutWindow *lw, guint button);
 
 void layout_util_sync_thumb(LayoutWindow *lw);
+void layout_util_sync_include_subfolders(LayoutWindow *lw);
 void layout_util_sync_marks(LayoutWindow *lw);
 void layout_util_sync_file_filter(LayoutWindow *lw);
 void layout_util_sync_color(LayoutWindow *lw);

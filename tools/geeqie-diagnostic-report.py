@@ -130,7 +130,7 @@ PREFERENCES = (
 LAYOUT_FIELDS = (
     'show_thumbnails',
     'show_marks',
-    'show_file_filter',
+    'show_file_filter', 'include_subfolders',
     'show_directory_date',
     'ignore_alpha',
     'animate',

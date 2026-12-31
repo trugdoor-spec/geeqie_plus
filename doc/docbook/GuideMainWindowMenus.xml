@@ -1249,6 +1249,17 @@
       <varlistentry>
         <term>
           <menuchoice>
+            <guimenu>Files and Folders</guimenu>
+            <guimenuitem>Include Subfolders</guimenuitem>
+          </menuchoice>
+        </term>
+        <listitem>
+          <para>Shows the images from all subfolders of the current folder in the file list, together with its own images. A slideshow also uses them. A button in the status bar does the same.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>
+          <menuchoice>
             <shortcut>
               <keycombo>
                 <keycap>L</keycap>

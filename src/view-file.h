@@ -32,6 +32,7 @@
 
 struct LayoutWindow;
 struct ThumbLoader;
+struct ViewFileSubfolders;
 struct ViewFileThumbnails;
 
 enum FileViewType : guint {
@@ -75,6 +76,7 @@ struct ViewFile
 	CollectionData *collection;
 	GHashTable *collection_order;
 	GList *monitored_files;
+	ViewFileSubfolders *subfolders; /**< nullptr unless images from subfolders are shown */
 	GList *list;
 
 	FileData *click_fd;
@@ -160,6 +162,7 @@ void vf_refresh_idle(ViewFile *vf);
 
 void vf_thumb_set(ViewFile *vf, gboolean enable);
 void vf_marks_set(ViewFile *vf, gboolean enable);
+void vf_include_subfolders_set(ViewFile *vf, gboolean enable);
 void vf_sort_set(ViewFile *vf, FileData::FileList::SortSettings settings);
 
 guint vf_marks_get_filter(ViewFile *vf);

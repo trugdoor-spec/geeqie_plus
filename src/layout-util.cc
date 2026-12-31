@@ -842,6 +842,15 @@ static void layout_menu_thumb_cb(GSimpleAction *action, GVariant *state, gpointe
 	g_simple_action_set_state(action, state);
 }
 
+static void layout_menu_include_subfolders_cb(GSimpleAction *action, GVariant *state, gpointer)
+{
+	auto lw = get_current_layout();
+
+	layout_include_subfolders_set(lw, g_variant_get_boolean(state));
+
+	g_simple_action_set_state(action, state);
+}
+
 static void layout_menu_list_cb(GSimpleAction *action, GVariant *state, gpointer data)
 {
 	auto lw = static_cast<LayoutWindow *>(data);
@@ -3748,6 +3757,14 @@ static void layout_util_sync_views(LayoutWindow *lw)
 	overlay_screen_display_profile_set(options->overlay_screen_display_selected_profile);
 }
 
+void layout_util_sync_include_subfolders(LayoutWindow *lw)
+{
+	if (!lw || !lw->window) return;
+
+	GAction *action = g_action_map_lookup_action(G_ACTION_MAP(lw->window), "main-win-include-subfolders");
+	if (action) g_simple_action_set_state(G_SIMPLE_ACTION(action), g_variant_new_boolean(lw->options.include_subfolders));
+}
+
 void layout_util_sync_thumb(LayoutWindow *lw)
 {
 	if (!lw || !lw->window) return;
@@ -3763,6 +3780,7 @@ void layout_util_sync(LayoutWindow *lw)
 {
 	layout_util_sync_views(lw);
 	layout_util_sync_thumb(lw);
+	layout_util_sync_include_subfolders(lw);
 	diagnostic_report_refresh();
 }
 

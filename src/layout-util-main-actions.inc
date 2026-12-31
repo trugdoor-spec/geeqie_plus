@@ -3156,6 +3156,19 @@ const ActionDef main_actions[] =
 		},
 
 		{
+		"win.main-win-include-subfolders",
+		PIXBUF_INLINE_ICON_SUBFOLDERS,
+		N_("Include Subfolders"),
+		layout_menu_include_subfolders_cb,
+		nullptr,
+		ActionStateType::BOOLEAN,
+		FALSE,
+		nullptr,
+		0,
+		nullptr,
+		},
+
+		{
 		"win.main-win-thumbnails",
 		PIXBUF_INLINE_ICON_THUMB,
 		N_("Show Thumbnails"),

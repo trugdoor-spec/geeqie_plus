@@ -83,6 +83,7 @@ gboolean pixbuf_scale_aspect(gint req_w, gint req_h, gint old_w, gint old_h, gin
 #define PIXBUF_INLINE_ICON_SELECT_NONE      "gq-icon-select-none"
 #define PIXBUF_INLINE_ICON_SELECT_RECTANGLE "gq-icon-select-rectangle"
 #define PIXBUF_INLINE_ICON_SORT             "gq-icon-sort"
+#define PIXBUF_INLINE_ICON_SUBFOLDERS       "gq-icon-subfolders"
 #define PIXBUF_INLINE_ICON_THUMB            "gq-icon-thumb"
 #define PIXBUF_INLINE_ICON_TOOLS            "gq-icon-tools"
 #define PIXBUF_INLINE_ICON_VIEW             "gq-icon-view"

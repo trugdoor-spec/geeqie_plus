@@ -141,6 +141,7 @@ void append_layout(std::ostream &out, const LayoutWindow *layout, unsigned index
 	out << "show_thumbnails=" << static_cast<long long>(layout->options.show_thumbnails) << '\n'; // NOTRANSLATE: Diagnostic field.
 	out << "show_marks=" << static_cast<long long>(layout->options.show_marks) << '\n'; // NOTRANSLATE: Diagnostic field.
 	out << "show_file_filter=" << static_cast<long long>(layout->options.show_file_filter) << '\n'; // NOTRANSLATE: Diagnostic field.
+	out << "include_subfolders=" << static_cast<long long>(layout->options.include_subfolders) << '\n'; // NOTRANSLATE: Diagnostic field.
 	out << "show_directory_date=" << static_cast<long long>(layout->options.show_directory_date) << '\n'; // NOTRANSLATE: Diagnostic field.
 	out << "split_pane_sync=" << static_cast<long long>(layout->options.split_pane_sync) << '\n'; // NOTRANSLATE: Diagnostic field.
 	out << "ignore_alpha=" << static_cast<long long>(layout->options.ignore_alpha) << '\n'; // NOTRANSLATE: Diagnostic field.

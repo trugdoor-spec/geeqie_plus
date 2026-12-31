@@ -78,6 +78,7 @@ unit_test_sources = files(
 'view-dir.cc',
 'view-file-icon.cc',
 'view-file-selection.cc',
+'view-file-subfolders.cc',
 'view-file-thumbnail.cc',
 'view-file-list.cc',
 'view-file-list-size.cc',
