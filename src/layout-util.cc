@@ -86,6 +86,7 @@
 #include "rcfile.h"
 #include "search-and-run.h"
 #include "search.h"
+#include "slideshow-effects.h"
 #include "slideshow.h"
 #include "toolbar.h"
 #include "ui-file-chooser.h"
@@ -1715,6 +1716,11 @@ static void layout_menu_slideshow_pause_cb(GSimpleAction *, GVariant *, gpointer
 	auto lw = get_current_layout();
 
 	layout_image_slideshow_pause_toggle(lw);
+}
+
+static void layout_menu_slideshow_effects_cb(GSimpleAction *, GVariant *, gpointer data)
+{
+	slideshow_effects_show(static_cast<LayoutWindow *>(data));
 }
 
 static void layout_menu_slideshow_slower_cb(GSimpleAction *, GVariant *, gpointer)

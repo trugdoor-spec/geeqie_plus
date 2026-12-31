@@ -77,7 +77,7 @@
 #include "pixbuf-util.h"
 #include "rcfile.h"
 #include "search.h"
-#include "slide-motion.h"
+#include "slideshow-effects.h"
 #include "slideshow.h"
 #if HAVE_SPELL
 #  include "spell.h"
@@ -354,6 +354,7 @@ GtkWidget *external_preview_extract_entry;
 
 GtkWidget *sidecar_ext_entry;
 GtkWidget *color_label_entries[COLOR_LABEL_COUNT];
+decltype(ConfOptions::slideshow) slideshow_shown; /**< options when the preferences were opened */
 GtkWidget *help_search_engine_entry;
 
 #ifdef DEBUG
@@ -543,7 +544,24 @@ static void config_window_apply(const ConfOptions *c_options)
 	config_entry_to_option(sidecar_ext_entry, &options->sidecar.ext, nullptr);
 	sidecar_ext_parse(options->sidecar.ext);
 
-	options->slideshow = c_options->slideshow;
+	// The effects window can change these options while the preferences are open.
+	auto slideshow = c_options->slideshow;
+	if (slideshow.delay == slideshow_shown.delay) slideshow.delay = options->slideshow.delay;
+	if (slideshow.transition == slideshow_shown.transition) slideshow.transition = options->slideshow.transition;
+	if (slideshow.transition_duration == slideshow_shown.transition_duration) slideshow.transition_duration = options->slideshow.transition_duration;
+	slideshow.motion = options->slideshow.motion;
+	slideshow.motion_strength = options->slideshow.motion_strength;
+	slideshow.motion_pan = options->slideshow.motion_pan;
+	slideshow.motion_pan_strength = options->slideshow.motion_pan_strength;
+	slideshow.motion_glide = options->slideshow.motion_glide;
+	slideshow.motion_glide_strength = options->slideshow.motion_glide_strength;
+	slideshow.motion_tilt = options->slideshow.motion_tilt;
+	slideshow.motion_tilt_angle = options->slideshow.motion_tilt_angle;
+	slideshow.motion_tilt_3d = options->slideshow.motion_tilt_3d;
+	slideshow.motion_tilt_3d_angle = options->slideshow.motion_tilt_3d_angle;
+	slideshow.motion_fill = options->slideshow.motion_fill;
+	slideshow.motion_combine = options->slideshow.motion_combine;
+	options->slideshow = slideshow;
 
 	options->mousewheel_scrolls = c_options->mousewheel_scrolls;
 	options->show_birdseye = c_options->show_birdseye;
@@ -2317,18 +2335,9 @@ static void config_tab_general(GtkWidget *notebook, ConfOptions *c_options)
 	pref_checkbox_new_int(group, _("Random"), options->slideshow.random, &c_options->slideshow.random);
 	pref_checkbox_new_int(group, _("Repeat"), options->slideshow.repeat, &c_options->slideshow.repeat);
 	pref_checkbox_new_int(group, _("Blurred image background"), options->slideshow.blurred_background, &c_options->slideshow.blurred_background);
-	const gchar *transitions[] = {
-		_("None"), _("Cross-fade"), _("Slide right"), _("Slide left"), _("Slide up"), _("Slide down"),
-		_("Slide left/right"), _("Slide up/down"),
-		_("Over up"), _("Over down"), _("Over left"), _("Over right"),
-		_("Under up"), _("Under down"), _("Under left"), _("Under right"),
-		_("Over up/down"), _("Over down/up"), _("Over left/right"), _("Over right/left"),
-		_("Rotate left"), _("Rotate right"), _("Rotate left/right"), nullptr
-	};
-	static_assert(G_N_ELEMENTS(transitions) == GTK_STACK_TRANSITION_TYPE_ROTATE_LEFT_RIGHT + 2);
 	hbox = pref_box_new(group, FALSE, GTK_ORIENTATION_HORIZONTAL, PREF_PAD_SPACE);
 	pref_label_new(hbox, _("Transition:"));
-	auto *transition = gtk_drop_down_new_from_strings(transitions);
+	auto *transition = gtk_drop_down_new_from_strings(slideshow_transition_names());
 	c_options->slideshow.transition = options->slideshow.transition;
 	gtk_drop_down_set_selected(GTK_DROP_DOWN(transition), options->slideshow.transition);
 	gtk_box_append(GTK_BOX(hbox), transition);
@@ -2347,31 +2356,11 @@ static void config_tab_general(GtkWidget *notebook, ConfOptions *c_options)
 	gtk_widget_set_tooltip_text(transition,
 	                            _("Animate automatic slide changes after the next image is ready. Paired directions alternate between slides. Manual navigation cancels the transition."));
 
-	const gchar *motions[] = { _("None"), _("Zoom in"), _("Zoom out"), _("Random"), nullptr };
-	static_assert(G_N_ELEMENTS(motions) == SLIDE_MOTION_RANDOM + 2);
-	hbox = pref_box_new(group, FALSE, GTK_ORIENTATION_HORIZONTAL, PREF_PAD_SPACE);
-	pref_label_new(hbox, _("Motion:"));
-	auto *motion = gtk_drop_down_new_from_strings(motions);
-	c_options->slideshow.motion = options->slideshow.motion;
-	gtk_drop_down_set_selected(GTK_DROP_DOWN(motion), options->slideshow.motion);
-	gtk_box_append(GTK_BOX(hbox), motion);
-	gtk_widget_set_tooltip_text(motion, _("Slowly zoom each image while it is displayed. Random chooses between zooming in and out."));
-	auto *strength = pref_spin_new_int(group, _("Motion strength (percent):"), nullptr,
-	                                   SLIDE_MOTION_STRENGTH_MIN, SLIDE_MOTION_STRENGTH_MAX, 1,
-	                                   options->slideshow.motion_strength, &c_options->slideshow.motion_strength);
-	auto *motion_pan = pref_checkbox_new_int(group, _("Pan during motion"),
-	                                         options->slideshow.motion_pan, &c_options->slideshow.motion_pan);
-	gtk_widget_set_sensitive(strength, options->slideshow.motion != SLIDE_MOTION_NONE);
-	gtk_widget_set_sensitive(motion_pan, options->slideshow.motion != SLIDE_MOTION_NONE);
-	g_object_set_data(G_OBJECT(motion), "strength-widget", strength);
-	g_object_set_data(G_OBJECT(motion), "pan-widget", motion_pan);
-	g_signal_connect(motion, "notify::selected", G_CALLBACK(+[](GObject *object, GParamSpec *, gpointer data)
+	pref_button_new(group, nullptr, _("Movement and effects…"), G_CALLBACK(+[](GtkWidget *, gpointer)
 		{
-		auto *value = static_cast<gint *>(data);
-		*value = gtk_drop_down_get_selected(GTK_DROP_DOWN(object));
-		gtk_widget_set_sensitive(GTK_WIDGET(g_object_get_data(object, "strength-widget")), *value != SLIDE_MOTION_NONE);
-		gtk_widget_set_sensitive(GTK_WIDGET(g_object_get_data(object, "pan-widget")), *value != SLIDE_MOTION_NONE);
-		}), &c_options->slideshow.motion);
+		slideshow_effects_show(nullptr);
+		}), nullptr);
+	slideshow_shown = options->slideshow;
 
 	pref_spacer(group, PREF_PAD_GROUP);
 

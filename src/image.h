@@ -189,7 +189,7 @@ ImageWindow *image_new(gboolean frame);
 
 /** @brief Capture the completed outgoing view; the caller owns the paintable. */
 GdkPaintable *image_transition_capture(ImageWindow *imd);
-/** @brief Show the outgoing view until the new image is ready, then let GtkStack animate. */
+/** @brief Show the outgoing view until the new image is ready, then animate. */
 void image_transition_from(ImageWindow *imd, GdkPaintable *outgoing, GtkStackTransitionType type, guint duration);
 void image_transition_cancel(ImageWindow *imd);
 gboolean image_transition_active(ImageWindow *imd);

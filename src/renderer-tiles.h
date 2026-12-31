@@ -48,16 +48,16 @@ gboolean renderer_tiles_is_ready(RendererFuncs *renderer);
  * The returned texture is an owned reference for g_object_unref(), or nullptr
  * on invalid input. The caller may change/destroy the surface after this call.
  */
-GdkTexture *renderer_tiles_surface_to_texture(cairo_surface_t *surface);
+GdkTexture *renderer_tiles_surface_to_texture(cairo_surface_t *surface, bool immutable = false);
 /** Append the current composition to a borrowed snapshot on the main thread.
  * The snapshot may retain immutable textures/render nodes beyond this call;
  * mutable tile storage must not be shared with those retained textures.
  */
 void renderer_tiles_snapshot(RendererFuncs *renderer, GtkSnapshot *snapshot, double display_scale);
-/** Capture the completed image so that it can keep moving after being replaced.
+/** Capture the completed image so that it can move and fade after being replaced.
  * @return Owned paintable that retains only immutable textures and render nodes
  */
-GdkPaintable *renderer_tiles_capture_motion(RendererFuncs *renderer, const SlideMotion &motion, gint width, gint height);
+GdkPaintable *renderer_tiles_capture_layers(RendererFuncs *renderer, const SlideMotion &motion, gint width, gint height);
 
 /** @} */
 

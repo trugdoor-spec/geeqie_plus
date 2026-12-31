@@ -263,6 +263,19 @@ static const ActionDef layout_image_actions[] =
 		},
 
 		{
+		"win.layout-image-slideshow-effects",
+		nullptr,
+		N_("Slideshow effects…"),
+		layout_image_pop_menu_slideshow_effects_cb,
+		nullptr,
+		ActionStateType::NONE,
+		FALSE,
+		nullptr,
+		0,
+		nullptr,
+		},
+
+		{
 		"win.layout-image-slideshow-pause",
 		nullptr,
 		N_("Pause slideshow"),

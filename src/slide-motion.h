@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 /** @file
- * @brief Slow zoom and pan of the displayed image during a slideshow
+ * @brief Slow movement of the displayed image during a slideshow
  */
 
 #ifndef SLIDE_MOTION_H
@@ -16,36 +16,81 @@ enum SlideMotionMode : gint {
 	SLIDE_MOTION_RANDOM
 };
 
-constexpr gint SLIDE_MOTION_STRENGTH_MIN = 3;
+/** Limits of the effect strengths, shared by the configuration file and the effects window */
+constexpr gint SLIDE_MOTION_STRENGTH_MIN = 3; /**< percent */
 constexpr gint SLIDE_MOTION_STRENGTH_MAX = 20;
+constexpr gint SLIDE_MOTION_PAN_MIN = 10; /**< percent of the distance to the edge */
+constexpr gint SLIDE_MOTION_PAN_MAX = 100;
+constexpr gint SLIDE_MOTION_GLIDE_MIN = 2; /**< percent of the image size */
+constexpr gint SLIDE_MOTION_GLIDE_MAX = 15;
+constexpr gint SLIDE_MOTION_TILT_MIN = 1; /**< degrees */
+constexpr gint SLIDE_MOTION_TILT_MAX = 10;
+constexpr gint SLIDE_MOTION_TILT_3D_MIN = 1; /**< degrees */
+constexpr gint SLIDE_MOTION_TILT_3D_MAX = 20;
+
+struct SlideMotionSettings
+{
+	SlideMotionMode zoom = SLIDE_MOTION_NONE;
+	gint zoom_strength = 8;
+	bool pan = true; /**< zoom towards a point beside the center */
+	gint pan_strength = 100;
+	bool glide = false;
+	gint glide_strength = 5;
+	bool tilt = false;
+	gint tilt_angle = 2;
+	bool tilt_3d = false;
+	gint tilt_3d_angle = 6;
+	bool fill = true; /**< enlarge the image so that no additional background is uncovered */
+	bool combine = false; /**< use all enabled effects for every image instead of a random mix */
+
+	[[nodiscard]] bool active() const { return zoom != SLIDE_MOTION_NONE || glide || tilt || tilt_3d; }
+};
+
+/** Position of the image relative to its normal one; the default leaves it unchanged */
+struct SlideMotionPose
+{
+	double scale = 1.0;
+	double x = 0.0; /**< fraction of the image width */
+	double y = 0.0; /**< fraction of the image height */
+	double roll = 0.0; /**< degrees, in the plane of the screen */
+	double pitch = 0.0; /**< degrees, about the horizontal axis */
+	double yaw = 0.0; /**< degrees, about the vertical axis */
+
+	[[nodiscard]] bool rotated() const { return roll != 0.0 || pitch != 0.0 || yaw != 0.0; }
+	/** Smallest scale with which the image covers its normal position */
+	[[nodiscard]] double covering_scale(const graphene_size_t &image, const graphene_size_t &viewport) const;
+};
 
 /**
- * @brief Zoom of one slide about a fixed point of the image
+ * @brief Movement of one slide
  *
- * The scale never falls below 1, so no additional background is uncovered.
- * An off-center anchor makes the image drift while it is scaled.
  * The speed is constant for the expected duration. If the next image takes
  * longer to load, the movement slows down gradually instead of stopping.
  */
 struct SlideMotion
 {
-	double scale_from = 1.0;
-	double scale_to = 1.0;
-	double anchor_x = 0.5; /**< fraction of the image width */
-	double anchor_y = 0.5; /**< fraction of the image height */
+	SlideMotionPose from;
+	SlideMotionPose to;
+	bool fill = true;
+	bool at_rest = false; /**< starts at the normal position of an image that is already displayed */
+	guint32 seed = 0;
 	gint64 duration = 0; /**< expected display time in microseconds */
 	gint64 elapsed = 0; /**< microseconds */
 	gint64 last_frame = 0; /**< frame clock time of the last advance() */
 	bool paused = false;
 
-	/** @param strength Largest additional size in percent */
-	static SlideMotion create(SlideMotionMode mode, gint strength, bool pan, gint64 duration);
+	/**
+	 * @param seed Selects the effects and directions, so that changed settings
+	 * can be applied to a slide without choosing different directions
+	 */
+	static SlideMotion create(const SlideMotionSettings &settings, guint32 seed, bool at_rest, gint64 duration);
 
-	[[nodiscard]] double scale() const;
+	/** Current pose, including the scale that is required to fill the edges */
+	[[nodiscard]] SlideMotionPose pose(const graphene_size_t &image, const graphene_size_t &viewport) const;
 	[[nodiscard]] bool finished() const;
 	void advance(gint64 frame_time);
 	/** Transform everything appended to @p snapshot until the matching gtk_snapshot_restore(). */
-	void save_and_apply(GtkSnapshot *snapshot, const graphene_rect_t &image) const;
+	void save_and_apply(GtkSnapshot *snapshot, const graphene_rect_t &image, const graphene_size_t &viewport) const;
 };
 
 /**
@@ -82,6 +127,20 @@ private:
 GdkPaintable *slide_motion_paintable_new(GskRenderNode *background, GskRenderNode *image, GskRenderNode *overlay,
                                          const graphene_rect_t &bounds, const SlideMotion &motion,
                                          gint width, gint height);
+
+/** @brief Whether the paintable was created by slide_motion_paintable_new() */
+bool slide_motion_is_paintable(gpointer paintable);
+
+void slide_motion_paintable_advance(GdkPaintable *paintable, gint64 frame_time);
+
+/**
+ * @brief Draw the paintable translucently over the image that replaces it
+ *
+ * The result equals a cross-fade. GtkStack renders both of its children into
+ * temporary images of the full window size for every frame, which is too slow
+ * for large displays. This draws the existing textures directly.
+ */
+void slide_motion_paintable_snapshot_fade(GdkPaintable *paintable, GtkSnapshot *snapshot, double width, double height, double opacity);
 
 /** @brief Animate the paintable of a picture, if it was created by slide_motion_paintable_new() */
 void slide_motion_picture_animate(GtkPicture *picture);

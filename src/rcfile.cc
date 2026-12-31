@@ -582,6 +582,15 @@ static void write_global_attributes(const ConfOptions *options, RcString &rc)
 	WRITE_NL(); WRITE_INT(*options, slideshow.motion);
 	WRITE_NL(); WRITE_INT(*options, slideshow.motion_strength);
 	WRITE_NL(); WRITE_BOOL(*options, slideshow.motion_pan);
+	WRITE_NL(); WRITE_INT(*options, slideshow.motion_pan_strength);
+	WRITE_NL(); WRITE_BOOL(*options, slideshow.motion_glide);
+	WRITE_NL(); WRITE_INT(*options, slideshow.motion_glide_strength);
+	WRITE_NL(); WRITE_BOOL(*options, slideshow.motion_tilt);
+	WRITE_NL(); WRITE_INT(*options, slideshow.motion_tilt_angle);
+	WRITE_NL(); WRITE_BOOL(*options, slideshow.motion_tilt_3d);
+	WRITE_NL(); WRITE_INT(*options, slideshow.motion_tilt_3d_angle);
+	WRITE_NL(); WRITE_BOOL(*options, slideshow.motion_fill);
+	WRITE_NL(); WRITE_BOOL(*options, slideshow.motion_combine);
 
 	/* Collection Options */
 	WRITE_NL(); WRITE_BOOL(*options, collections.rectangular_selection);
@@ -1116,6 +1125,15 @@ static gboolean load_global_params(const gchar **attribute_names, const gchar **
 		if (READ_INT_CLAMP(*options, slideshow.motion, SLIDE_MOTION_NONE, SLIDE_MOTION_RANDOM)) continue;
 		if (READ_INT_CLAMP(*options, slideshow.motion_strength, SLIDE_MOTION_STRENGTH_MIN, SLIDE_MOTION_STRENGTH_MAX)) continue;
 		if (READ_BOOL(*options, slideshow.motion_pan)) continue;
+		if (READ_INT_CLAMP(*options, slideshow.motion_pan_strength, SLIDE_MOTION_PAN_MIN, SLIDE_MOTION_PAN_MAX)) continue;
+		if (READ_BOOL(*options, slideshow.motion_glide)) continue;
+		if (READ_INT_CLAMP(*options, slideshow.motion_glide_strength, SLIDE_MOTION_GLIDE_MIN, SLIDE_MOTION_GLIDE_MAX)) continue;
+		if (READ_BOOL(*options, slideshow.motion_tilt)) continue;
+		if (READ_INT_CLAMP(*options, slideshow.motion_tilt_angle, SLIDE_MOTION_TILT_MIN, SLIDE_MOTION_TILT_MAX)) continue;
+		if (READ_BOOL(*options, slideshow.motion_tilt_3d)) continue;
+		if (READ_INT_CLAMP(*options, slideshow.motion_tilt_3d_angle, SLIDE_MOTION_TILT_3D_MIN, SLIDE_MOTION_TILT_3D_MAX)) continue;
+		if (READ_BOOL(*options, slideshow.motion_fill)) continue;
+		if (READ_BOOL(*options, slideshow.motion_combine)) continue;
 
 		/* Collection options */
 		if (READ_BOOL(*options, collections.rectangular_selection)) continue;

@@ -2512,9 +2512,9 @@ static gboolean image_transition_ready(ImageWindow *imd)
 GdkPaintable *image_transition_capture(ImageWindow *imd)
 {
 	if (!gtk_widget_get_mapped(imd->pr) || !image_transition_ready(imd)) return nullptr;
-	if (auto *pr = PIXBUF_RENDERER(imd->pr); pr->motion && !pr->stereo_mode)
+	if (auto *pr = PIXBUF_RENDERER(imd->pr); !pr->stereo_mode && !pr->loupe_enabled)
 		{
-		return renderer_tiles_capture_motion(pr->renderer, *pr->motion,
+		return renderer_tiles_capture_layers(pr->renderer, pr->motion ? *pr->motion : SlideMotion(),
 		                                     gtk_widget_get_width(imd->pr), gtk_widget_get_height(imd->pr));
 		}
 	auto *snapshot = gtk_snapshot_new();
@@ -2530,6 +2530,7 @@ void image_transition_cancel(ImageWindow *imd)
 {
 	g_clear_handle_id(&imd->transition_source, g_source_remove);
 	imd->transition_pending = FALSE;
+	pixbuf_renderer_fade_from(PIXBUF_RENDERER(imd->pr), nullptr, 0);
 	gtk_stack_set_transition_type(GTK_STACK(imd->view), GTK_STACK_TRANSITION_TYPE_NONE);
 	if (gtk_stack_get_transition_running(GTK_STACK(imd->view)))
 		gtk_stack_set_visible_child(GTK_STACK(imd->view), imd->outgoing[imd->outgoing_index]);
@@ -2539,7 +2540,8 @@ void image_transition_cancel(ImageWindow *imd)
 
 gboolean image_transition_active(ImageWindow *imd)
 {
-	return imd->transition_pending || gtk_stack_get_transition_running(GTK_STACK(imd->view));
+	return imd->transition_pending || PIXBUF_RENDERER(imd->pr)->fade_image ||
+	       gtk_stack_get_transition_running(GTK_STACK(imd->view));
 }
 
 static gboolean image_transition_ready_cb(gpointer data)
@@ -2548,6 +2550,20 @@ static gboolean image_transition_ready_cb(gpointer data)
 	if (!image_transition_ready(imd)) return G_SOURCE_CONTINUE;
 	imd->transition_source = 0;
 	imd->transition_pending = FALSE;
+
+	auto *picture = GTK_PICTURE(imd->outgoing[imd->outgoing_index]);
+	auto *previous = gtk_picture_get_paintable(picture);
+	gboolean animations = TRUE;
+	g_object_get(gtk_widget_get_settings(imd->view), "gtk-enable-animations", &animations, nullptr);
+	if (imd->transition_type == GTK_STACK_TRANSITION_TYPE_CROSSFADE && animations && slide_motion_is_paintable(previous))
+		{
+		pixbuf_renderer_fade_from(PIXBUF_RENDERER(imd->pr), previous, imd->transition_duration);
+		gtk_stack_set_transition_type(GTK_STACK(imd->view), GTK_STACK_TRANSITION_TYPE_NONE);
+		gtk_stack_set_visible_child(GTK_STACK(imd->view), imd->pr);
+		gtk_picture_set_paintable(picture, nullptr);
+		return G_SOURCE_REMOVE;
+		}
+
 	gtk_stack_set_transition_duration(GTK_STACK(imd->view), imd->transition_duration);
 	gtk_stack_set_transition_type(GTK_STACK(imd->view), imd->transition_type);
 	gtk_stack_set_visible_child(GTK_STACK(imd->view), imd->pr);

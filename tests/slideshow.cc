@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <string>
 
 #include <cairo.h>
@@ -27,6 +28,7 @@
 #include "pixbuf-renderer.h"
 #include "renderer-tiles.h"
 #include "slide-motion.h"
+#include "slideshow-effects.h"
 #include "view-file.h"
 
 namespace
@@ -243,35 +245,143 @@ TEST_F(SlideshowTransitions, BlurredBackgroundOnlyAffectsUnusedSpaceDuringSlides
 	EXPECT_EQ(view_pixel(2, 50), solid);
 }
 
+namespace
+{
+
+constexpr graphene_size_t motion_image{1200, 800};
+constexpr graphene_size_t motion_viewport{1600, 900};
+
+double motion_scale(const SlideMotion &motion)
+{
+	return motion.pose(motion_image, motion_viewport).scale;
+}
+
+/** Transform a point of the image as GTK does */
+graphene_point_t motion_transform(const SlideMotion &motion, double x, double y)
+{
+	graphene_rect_t image;
+	graphene_rect_init(&image, 0, 0, motion_image.width, motion_image.height);
+	auto *snapshot = gtk_snapshot_new();
+	motion.save_and_apply(snapshot, image, motion_viewport);
+	const GdkRGBA color{1, 0, 0, 1};
+	gtk_snapshot_append_color(snapshot, &color, &image);
+	gtk_snapshot_restore(snapshot);
+	g_autoptr(GskRenderNode) node = gtk_snapshot_free_to_node(snapshot);
+	graphene_matrix_t matrix;
+	graphene_matrix_init_identity(&matrix);
+	if (gsk_render_node_get_node_type(node) == GSK_TRANSFORM_NODE)
+		{
+		gsk_transform_to_matrix(gsk_transform_node_get_transform(node), &matrix);
+		}
+	graphene_vec4_t point;
+	graphene_vec4_init(&point, x, y, 0, 1);
+	graphene_matrix_transform_vec4(&matrix, &point, &point);
+	const float w = graphene_vec4_get_w(&point);
+	return {graphene_vec4_get_x(&point) / w, graphene_vec4_get_y(&point) / w};
+}
+
+} // namespace
+
 TEST(SlideMotionTest, MovesSteadilyThenSlowsDown)
 {
-	auto motion = SlideMotion::create(SLIDE_MOTION_ZOOM_IN, 10, false, 1000);
-	EXPECT_DOUBLE_EQ(motion.anchor_x, 0.5);
-	EXPECT_DOUBLE_EQ(motion.anchor_y, 0.5);
-	EXPECT_DOUBLE_EQ(motion.scale(), 1.0);
+	SlideMotionSettings settings;
+	settings.zoom = SLIDE_MOTION_ZOOM_IN;
+	settings.zoom_strength = 10;
+	settings.pan = false;
+	auto motion = SlideMotion::create(settings, 1, false, 1000);
+	EXPECT_DOUBLE_EQ(motion.to.x, 0);
+	EXPECT_DOUBLE_EQ(motion.to.y, 0);
+	EXPECT_DOUBLE_EQ(motion_scale(motion), 1.0);
 	motion.advance(5000);
-	EXPECT_DOUBLE_EQ(motion.scale(), 1.0) << "The first frame only starts the clock";
+	EXPECT_DOUBLE_EQ(motion_scale(motion), 1.0) << "The first frame only starts the clock";
 	motion.advance(5400);
-	EXPECT_NEAR(motion.scale(), 1.03, 1e-9);
+	EXPECT_NEAR(motion_scale(motion), 1.03, 1e-9);
 	motion.paused = true;
 	motion.advance(5900);
-	EXPECT_NEAR(motion.scale(), 1.03, 1e-9);
+	EXPECT_NEAR(motion_scale(motion), 1.03, 1e-9);
 	motion.paused = false;
 	motion.advance(6300);
-	EXPECT_NEAR(motion.scale(), 1.06, 1e-9) << "Time spent paused must not be caught up";
+	EXPECT_NEAR(motion_scale(motion), 1.06, 1e-9) << "Time spent paused must not be caught up";
 	motion.advance(6500);
-	EXPECT_NEAR(motion.scale(), 1.075, 1e-9);
+	EXPECT_NEAR(motion_scale(motion), 1.075, 1e-9);
 	EXPECT_FALSE(motion.finished());
 	// The image is still visible if the next one loads slowly.
 	motion.advance(6501);
-	EXPECT_NEAR(motion.scale() - 1.075, 0.000075, 1e-6) << "No abrupt change of speed";
-	const double late = motion.scale();
+	EXPECT_NEAR(motion_scale(motion) - 1.075, 0.000075, 1e-6) << "No abrupt change of speed";
+	const double late = motion_scale(motion);
 	motion.advance(6900);
-	EXPECT_GT(motion.scale(), late + 0.005);
-	EXPECT_LT(motion.scale(), 1.10);
+	EXPECT_GT(motion_scale(motion), late + 0.005);
+	EXPECT_LT(motion_scale(motion), 1.10);
 	motion.advance(100000);
-	EXPECT_NEAR(motion.scale(), 1.10, 1e-4);
+	EXPECT_NEAR(motion_scale(motion), 1.10, 1e-4);
 	EXPECT_TRUE(motion.finished());
+}
+
+TEST(SlideMotionTest, FilledEdgesNeverUncoverBackground)
+{
+	SlideMotionSettings settings;
+	settings.zoom = SLIDE_MOTION_RANDOM;
+	settings.zoom_strength = 1000;
+	settings.glide = settings.tilt = settings.tilt_3d = true;
+	settings.glide_strength = settings.tilt_angle = settings.tilt_3d_angle = 1000;
+	bool seen[4] = {};
+	for (guint32 seed = 0; seed < 300; ++seed)
+		{
+		settings.combine = seed % 3 == 0;
+		auto motion = SlideMotion::create(settings, seed, seed % 2 == 0, 1000);
+		seen[0] |= motion.from.scale != motion.to.scale;
+		seen[1] |= motion.from.scale == motion.to.scale && (motion.from.x != motion.to.x || motion.from.y != motion.to.y);
+		seen[2] |= motion.from.roll != motion.to.roll;
+		seen[3] |= motion.from.yaw != motion.to.yaw;
+		EXPECT_LE(std::max(std::abs(motion.from.roll), std::abs(motion.to.roll)), SLIDE_MOTION_TILT_MAX) << "Strength must be limited";
+		for (const gint64 elapsed : {0, 300, 700, 1000, 5000})
+			{
+			motion.elapsed = elapsed;
+			// Use the transformation by GTK, and check that every corner of
+			// the normal position is inside of the transformed edges.
+			const graphene_point_t quad[] = {motion_transform(motion, 0, 0), motion_transform(motion, motion_image.width, 0),
+			                                 motion_transform(motion, motion_image.width, motion_image.height), motion_transform(motion, 0, motion_image.height)};
+			for (const double x : {0.0F, motion_image.width})
+				for (const double y : {0.0F, motion_image.height})
+					for (int i = 0; i < 4; ++i)
+						{
+						const auto &a = quad[i];
+						const auto &b = quad[(i + 1) % 4];
+						const double length = std::hypot(b.x - a.x, b.y - a.y);
+						const double inside = (((b.x - a.x) * (y - a.y)) - ((b.y - a.y) * (x - a.x))) / length;
+						EXPECT_GT(inside, -0.05) << "seed " << seed << " elapsed " << elapsed;
+						}
+			}
+		}
+	for (const bool effect : seen) EXPECT_TRUE(effect);
+}
+
+TEST(SlideMotionTest, DisplayedImageStartsAtRest)
+{
+	SlideMotionSettings settings;
+	settings.zoom = SLIDE_MOTION_ZOOM_OUT;
+	settings.glide = settings.tilt = settings.tilt_3d = settings.combine = true;
+	const auto motion = SlideMotion::create(settings, 7, true, 1000);
+	const auto pose = motion.pose(motion_image, motion_viewport);
+	EXPECT_DOUBLE_EQ(pose.scale, 1.0);
+	EXPECT_DOUBLE_EQ(pose.x, 0);
+	EXPECT_FALSE(pose.rotated());
+	EXPECT_NE(motion.to.roll, 0);
+}
+
+TEST(SlideMotionTest, ChangedSettingsKeepDirections)
+{
+	SlideMotionSettings settings;
+	settings.tilt = settings.glide = settings.combine = true;
+	const auto before = SlideMotion::create(settings, 42, false, 1000);
+	settings.tilt_angle = 4;
+	settings.zoom = SLIDE_MOTION_ZOOM_IN;
+	settings.pan = false;
+	const auto after = SlideMotion::create(settings, 42, false, 1000);
+	EXPECT_DOUBLE_EQ(after.from.roll, before.from.roll * 2);
+	EXPECT_DOUBLE_EQ(after.to.roll, before.to.roll * 2);
+	EXPECT_DOUBLE_EQ(after.from.x, before.from.x);
+	EXPECT_DOUBLE_EQ(after.from.y, before.from.y);
 }
 
 TEST(SlideMotionTest, FramesLeaveTimeForBackgroundWork)
@@ -303,34 +413,121 @@ TEST(SlideMotionTest, FramesLeaveTimeForBackgroundWork)
 	g_source_remove(busy);
 }
 
-TEST(SlideMotionTest, NeverUncoversBackground)
-{
-	bool zoomed_in = false;
-	bool zoomed_out = false;
-	for (int i = 0; i < 100; ++i)
-		{
-		auto motion = SlideMotion::create(SLIDE_MOTION_RANDOM, 1000, true, 1000);
-		(motion.scale_to > motion.scale_from ? zoomed_in : zoomed_out) = true;
-		EXPECT_DOUBLE_EQ(std::min(motion.scale_from, motion.scale_to), 1.0);
-		EXPECT_NEAR(std::max(motion.scale_from, motion.scale_to), 1.2, 1e-9) << "Strength must be limited";
-		for (const double anchor : {motion.anchor_x, motion.anchor_y})
-			{
-			EXPECT_GE(anchor, 0.0);
-			EXPECT_LE(anchor, 1.0);
-			EXPECT_GT(std::abs(anchor - 0.5), 0.2);
-			}
-		}
-	EXPECT_TRUE(zoomed_in);
-	EXPECT_TRUE(zoomed_out);
-}
-
 TEST_F(SlideshowTransitions, MotionIsOffByDefault)
 {
 	static const ConfOptions *defaults = conf_options_new();
 	EXPECT_EQ(defaults->slideshow.motion, SLIDE_MOTION_NONE);
+	EXPECT_FALSE(defaults->slideshow.motion_glide);
+	EXPECT_FALSE(defaults->slideshow.motion_tilt);
+	EXPECT_FALSE(defaults->slideshow.motion_tilt_3d);
 	options->slideshow.motion = SLIDE_MOTION_NONE;
 	ASSERT_NO_FATAL_FAILURE(start_show());
 	EXPECT_EQ(pr->motion, nullptr);
+}
+
+namespace
+{
+
+GtkWindow *effects_window()
+{
+	auto *windows = gtk_window_get_toplevels();
+	for (guint i = 0; i < g_list_model_get_n_items(windows); ++i)
+		{
+		g_autoptr(GtkWindow) window = GTK_WINDOW(g_list_model_get_item(windows, i));
+		if (g_strcmp0(gtk_window_get_title(window), "Slideshow effects") == 0) return window;
+		}
+	return nullptr;
+}
+
+/** Find a button by its text without the mnemonic, or a slider by position */
+GtkWidget *effects_widget(GtkWidget *parent, GType type, const char *text, int &index)
+{
+	for (auto *child = gtk_widget_get_first_child(parent); child; child = gtk_widget_get_next_sibling(child))
+		{
+		if (G_TYPE_CHECK_INSTANCE_TYPE(child, type))
+			{
+			const char *label = GTK_IS_CHECK_BUTTON(child) ? gtk_check_button_get_label(GTK_CHECK_BUTTON(child))
+			                  : GTK_IS_BUTTON(child) ? gtk_button_get_label(GTK_BUTTON(child)) : nullptr;
+			if (text ? g_strcmp0(label, text) == 0 : index-- == 0) return child;
+			}
+		if (auto *found = effects_widget(child, type, text, index)) return found;
+		}
+	return nullptr;
+}
+
+GtkWidget *effects_widget(GType type, const char *text, int index = 0)
+{
+	auto *window = effects_window();
+	return window ? effects_widget(GTK_WIDGET(window), type, text, index) : nullptr;
+}
+
+} // namespace
+
+TEST_F(SlideshowTransitions, EffectsWindowChangesTheDisplayedSlide)
+{
+	options->slideshow = std::unique_ptr<ConfOptions, decltype(&g_free)>(conf_options_new(), g_free)->slideshow;
+	ASSERT_NO_FATAL_FAILURE(start_show());
+	delete ss;
+	options->slideshow.delay = 600;
+	ASSERT_TRUE(wait_until([this]() { return image_get_fd(layout->image) != nullptr; }));
+	layout_image_slideshow_start(layout);
+	ASSERT_NE(layout->slideshow, nullptr);
+	auto *renderer = PIXBUF_RENDERER(layout->image->pr);
+	EXPECT_EQ(renderer->motion, nullptr);
+
+	slideshow_effects_show(layout);
+	auto *window = effects_window();
+	ASSERT_NE(window, nullptr);
+	EXPECT_EQ(gtk_window_get_transient_for(window), GTK_WINDOW(layout->window));
+	slideshow_effects_show(layout);
+	EXPECT_EQ(effects_window(), window) << "Only one window";
+
+	auto *tilt = effects_widget(GTK_TYPE_CHECK_BUTTON, "_Tilt");
+	auto *tilt_angle = effects_widget(GTK_TYPE_SCALE, nullptr, 3);
+	ASSERT_TRUE(tilt && tilt_angle);
+	EXPECT_FALSE(gtk_widget_get_sensitive(tilt_angle));
+	gtk_check_button_set_active(GTK_CHECK_BUTTON(tilt), TRUE);
+	EXPECT_TRUE(options->slideshow.motion_tilt);
+	EXPECT_TRUE(gtk_widget_get_sensitive(tilt_angle));
+	ASSERT_NE(renderer->motion, nullptr);
+	const double before = renderer->motion->to.roll;
+	EXPECT_DOUBLE_EQ(std::abs(before), 2);
+	gtk_range_set_value(GTK_RANGE(tilt_angle), 8);
+	EXPECT_EQ(options->slideshow.motion_tilt_angle, 8);
+	ASSERT_NE(renderer->motion, nullptr);
+	EXPECT_DOUBLE_EQ(renderer->motion->to.roll, before * 4) << "Same direction with the new strength";
+
+	// The display time does not affect the movement of this slide.
+	const auto *motion = renderer->motion;
+	gtk_range_set_value(GTK_RANGE(effects_widget(GTK_TYPE_SCALE, nullptr, 5)), 200);
+	EXPECT_EQ(options->slideshow.delay, 200);
+	EXPECT_EQ(renderer->motion, motion);
+
+	g_signal_emit_by_name(effects_widget(GTK_TYPE_BUTTON, "_Lively"), "clicked");
+	EXPECT_EQ(options->slideshow.motion, SLIDE_MOTION_RANDOM);
+	EXPECT_TRUE(options->slideshow.motion_glide && options->slideshow.motion_tilt_3d);
+	g_signal_emit_by_name(effects_widget(GTK_TYPE_BUTTON, "_Off"), "clicked");
+	EXPECT_EQ(options->slideshow.motion, SLIDE_MOTION_NONE);
+	EXPECT_EQ(options->slideshow.motion_strength, 15) << "Off keeps the strengths";
+	EXPECT_EQ(renderer->motion, nullptr);
+	options->slideshow.repeat = TRUE;
+	g_signal_emit_by_name(effects_widget(GTK_TYPE_BUTTON, "_Reset"), "clicked");
+	EXPECT_EQ(options->slideshow.motion_strength, 8);
+	EXPECT_TRUE(options->slideshow.repeat) << "Not shown in this window";
+
+	auto *shown = image_get_fd(layout->image);
+	g_signal_emit_by_name(effects_widget(GTK_TYPE_BUTTON, "_Next image"), "clicked");
+	ASSERT_NE(layout->slideshow, nullptr);
+	EXPECT_NE(image_get_fd(layout->image), shown);
+
+	layout_image_full_screen_start(layout);
+	EXPECT_EQ(gtk_window_get_transient_for(window), GTK_WINDOW(layout->full_screen->window));
+	layout_image_full_screen_stop(layout);
+	EXPECT_EQ(gtk_window_get_transient_for(window), GTK_WINDOW(layout->window));
+
+	gtk_window_close(window);
+	EXPECT_TRUE(wait_until([]() { return effects_window() == nullptr; }));
+	layout_image_slideshow_stop(layout);
 }
 
 TEST_F(SlideshowTransitions, MotionScalesImageOverStillBackground)
@@ -381,13 +578,53 @@ TEST_F(SlideshowTransitions, OutgoingImageKeepsMovingDuringTransition)
 	options->slideshow.motion = SLIDE_MOTION_ZOOM_IN;
 	options->slideshow.transition_duration = 1000;
 	ASSERT_NO_FATAL_FAILURE(start_show());
-	ASSERT_TRUE(wait_until([this]() { return gtk_stack_get_transition_running(GTK_STACK(imd->view)); }));
-	auto *paintable = gtk_picture_get_paintable(GTK_PICTURE(imd->outgoing[imd->outgoing_index]));
-	ASSERT_NE(paintable, nullptr);
-	int frames = 0;
-	g_signal_connect_swapped(paintable, "invalidate-contents", G_CALLBACK(+[](int *count) { ++*count; }), &frames);
-	EXPECT_TRUE(wait_until([&frames]() { return frames >= 3; }, 900000));
-	g_signal_handlers_disconnect_by_data(paintable, &frames);
+	ASSERT_TRUE(wait_until([this]() { return pr->fade_image != nullptr; }));
+	g_autoptr(GdkPaintable) previous = GDK_PAINTABLE(g_object_ref(pr->fade_image));
+	// The left edge of the image moves outwards, measured without the fade.
+	const auto drawing = [&previous]()
+		{
+		auto *snapshot = gtk_snapshot_new();
+		gdk_paintable_snapshot(previous, snapshot, 120, 100);
+		g_autoptr(GskRenderNode) node = gtk_snapshot_free_to_node(snapshot);
+		g_autoptr(GBytes) bytes = gsk_render_node_serialize(node);
+		return std::string(static_cast<const char *>(g_bytes_get_data(bytes, nullptr)), g_bytes_get_size(bytes));
+		};
+	const std::string first = drawing();
+	EXPECT_TRUE(wait_until([&drawing, &first]() { return drawing() != first; }, 900000));
+	EXPECT_NE(pr->fade_image, nullptr);
+}
+
+TEST_F(SlideshowTransitions, CrossfadeBlendsImagesAndBorders)
+{
+	ASSERT_NO_FATAL_FAILURE(set_color(0xff0000ff));
+	const guint32 border = view_pixel(60, 3);
+	g_autoptr(GdkPaintable) previous = image_transition_capture(imd);
+	ASSERT_NE(previous, nullptr);
+	// The previous image is wide and the new one is tall, so that both have borders.
+	g_autoptr(GdkPixbuf) tall = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 400, 1200);
+	gdk_pixbuf_fill(tall, 0x0000ffff);
+	pixbuf_renderer_set_pixbuf(pr, tall, 0.0);
+	ASSERT_TRUE(wait_until([this]() { return ready(); }));
+
+	pixbuf_renderer_fade_from(pr, previous, 1000);
+	pr->fade_opacity = 0.25;
+	const auto near = [](guint32 pixel, guint32 from, guint32 to)
+		{
+		for (int shift : {0, 8, 16})
+			{
+			const double expected = (0.25 * ((from >> shift) & 0xff)) + (0.75 * ((to >> shift) & 0xff));
+			if (std::abs(expected - ((pixel >> shift) & 0xff)) > 3) return false;
+			}
+		return true;
+		};
+	EXPECT_TRUE(near(view_pixel(60, 50), 0xffff0000U, 0xff0000ffU)) << "image over image";
+	EXPECT_TRUE(near(view_pixel(5, 50), 0xffff0000U, border)) << "image over border";
+	EXPECT_TRUE(near(view_pixel(60, 3), border, 0xff0000ffU)) << "border over image";
+	EXPECT_TRUE(near(view_pixel(5, 3), border, border)) << "border over border";
+
+	pixbuf_renderer_fade_from(pr, nullptr, 0);
+	EXPECT_EQ(pr->fade_image, nullptr);
+	EXPECT_EQ(view_pixel(), 0xff0000ffU);
 }
 
 TEST_F(SlideshowTransitions, ReversingPreservesPauseAndChangesAutomaticDirection)
@@ -641,7 +878,8 @@ TEST_P(SlideshowTransitions, NativeTransitionLoadsAndShowsTheWholeIncomingImage)
 	pr->loading = FALSE;
 	if (type != GTK_STACK_TRANSITION_TYPE_NONE)
 		{
-		ASSERT_TRUE(wait_until([this]() { return gtk_stack_get_transition_running(GTK_STACK(imd->view)); }));
+		ASSERT_TRUE(wait_until([this]() { return !imd->transition_pending; }));
+		EXPECT_TRUE(image_transition_active(imd));
 		}
 	ASSERT_TRUE(wait_until([this]() { return !image_transition_active(imd) && ready(); }));
 	EXPECT_EQ(gtk_stack_get_visible_child(GTK_STACK(imd->view)), imd->pr);

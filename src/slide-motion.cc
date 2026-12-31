@@ -19,35 +19,172 @@ constexpr double TAIL_END = 1.0 + (8.0 * TAIL_TIME);
 /** Time for background work after each frame, in microseconds, unless it finishes earlier */
 constexpr gint64 BACKGROUND_TIME = 50000;
 
+/** Distance of the viewer, relative to the larger side of the window */
+constexpr double VIEWER_DISTANCE = 2.0;
+
+double viewer_distance(const graphene_size_t &viewport)
+{
+	return VIEWER_DISTANCE * std::max({viewport.width, viewport.height, 1.0F});
+}
+
+double radians(double degrees)
+{
+	return degrees * G_PI / 180.0;
+}
+
+double interpolate(double from, double to, double progress)
+{
+	return from + ((to - from) * progress);
+}
+
 } // namespace
 
-SlideMotion SlideMotion::create(SlideMotionMode mode, gint strength, bool pan, gint64 duration)
+double SlideMotionPose::covering_scale(const graphene_size_t &image, const graphene_size_t &viewport) const
+{
+	if (image.width <= 0 || image.height <= 0) return 1.0;
+
+	// Directions of the image axes after GTK's rotations about z, y and x.
+	struct Axis { double x; double y; double z; };
+	const auto rotate = [this](double x, double y) -> Axis
+		{
+		const double roll_x = (x * std::cos(radians(roll))) - (y * std::sin(radians(roll)));
+		const double roll_y = (x * std::sin(radians(roll))) + (y * std::cos(radians(roll)));
+		const double yaw_x = roll_x * std::cos(radians(yaw));
+		const double yaw_z = -roll_x * std::sin(radians(yaw));
+		return {yaw_x,
+		        (roll_y * std::cos(radians(pitch))) - (yaw_z * std::sin(radians(pitch))),
+		        (roll_y * std::sin(radians(pitch))) + (yaw_z * std::cos(radians(pitch)))};
+		};
+	const Axis right = rotate(1, 0);
+	const Axis down = rotate(0, 1);
+	const double distance = viewer_distance(viewport);
+
+	// Find the points of the image plane that appear at the corners to be covered.
+	double required = 0;
+	for (const double corner_x : {-0.5, 0.5})
+		for (const double corner_y : {-0.5, 0.5})
+			{
+			const double screen_x = (corner_x - x) * image.width;
+			const double screen_y = (corner_y - y) * image.height;
+			const double a = right.x + (screen_x * right.z / distance);
+			const double b = down.x + (screen_x * down.z / distance);
+			const double c = right.y + (screen_y * right.z / distance);
+			const double d = down.y + (screen_y * down.z / distance);
+			const double determinant = (a * d) - (b * c);
+			if (std::abs(determinant) < 1e-6) return 1.0;
+			const double image_x = ((screen_x * d) - (screen_y * b)) / determinant;
+			const double image_y = ((screen_y * a) - (screen_x * c)) / determinant;
+			required = std::max({required, std::abs(image_x) * 2 / image.width, std::abs(image_y) * 2 / image.height});
+			}
+	return required;
+}
+
+SlideMotion SlideMotion::create(const SlideMotionSettings &settings, guint32 seed, bool at_rest, gint64 duration)
 {
 	SlideMotion motion;
+	motion.fill = settings.fill;
+	motion.at_rest = at_rest;
+	motion.seed = seed;
 	motion.duration = std::max<gint64>(duration, 1);
-	motion.scale_to = 1.0 + (std::clamp(strength, SLIDE_MOTION_STRENGTH_MIN, SLIDE_MOTION_STRENGTH_MAX) / 100.0);
 
-	if (mode == SLIDE_MOTION_ZOOM_OUT || (mode == SLIDE_MOTION_RANDOM && g_random_boolean()))
+	// Always draw the same numbers, whichever effects are enabled.
+	g_autoptr(GRand) random = g_rand_new_with_seed(seed);
+	const bool zoom_out = g_rand_boolean(random);
+	const double pan_x = (g_rand_boolean(random) ? 1 : -1) * g_rand_double_range(random, 0.25, 0.5);
+	const double pan_y = (g_rand_boolean(random) ? 1 : -1) * g_rand_double_range(random, 0.25, 0.5);
+	const bool glide_vertical = g_rand_boolean(random);
+	const double glide_sign = g_rand_boolean(random) ? 1 : -1;
+	const double tilt_sign = g_rand_boolean(random) ? 1 : -1;
+	const bool tilt_straightens = g_rand_boolean(random);
+	const double tilt_3d_direction = g_rand_double_range(random, 0, 2 * G_PI);
+	const bool tilt_3d_reversed = g_rand_boolean(random);
+	const guint32 mix = g_rand_int(random);
+
+	bool zoom = settings.zoom != SLIDE_MOTION_NONE;
+	bool glide = settings.glide;
+	bool tilt = settings.tilt;
+	bool tilt_3d = settings.tilt_3d;
+	if (!settings.combine)
 		{
-		std::swap(motion.scale_from, motion.scale_to);
+		bool *enabled[4];
+		guint count = 0;
+		for (bool *effect : {&zoom, &glide, &tilt, &tilt_3d}) if (*effect) enabled[count++] = effect;
+		if (count > 0)
+			{
+			// One of the non-empty combinations of the enabled effects.
+			const guint32 selected = 1 + (mix % ((1U << count) - 1));
+			for (guint i = 0; i < count; ++i) *enabled[i] = selected & (1U << i);
+			}
 		}
 
-	if (pan)
+	if (zoom)
 		{
-		// Stay away from the center, where the drift would not be noticeable.
-		motion.anchor_x = g_random_boolean() ? g_random_double_range(0.0, 0.25) : g_random_double_range(0.75, 1.0);
-		motion.anchor_y = g_random_boolean() ? g_random_double_range(0.0, 0.25) : g_random_double_range(0.75, 1.0);
+		const double scale = 1.0 + (std::clamp(settings.zoom_strength, SLIDE_MOTION_STRENGTH_MIN, SLIDE_MOTION_STRENGTH_MAX) / 100.0);
+		SlideMotionPose zoomed;
+		zoomed.scale = scale;
+		if (settings.pan)
+			{
+			// Scaling about a point beside the center also shifts the image.
+			const double strength = std::clamp(settings.pan_strength, SLIDE_MOTION_PAN_MIN, SLIDE_MOTION_PAN_MAX) / 100.0;
+			zoomed.x = pan_x * strength * (1.0 - scale);
+			zoomed.y = pan_y * strength * (1.0 - scale);
+			}
+		const bool out = settings.zoom == SLIDE_MOTION_ZOOM_OUT || (settings.zoom == SLIDE_MOTION_RANDOM && zoom_out);
+		(out && !at_rest ? motion.from : motion.to) = zoomed;
 		}
+	if (glide)
+		{
+		const double distance = glide_sign * std::clamp(settings.glide_strength, SLIDE_MOTION_GLIDE_MIN, SLIDE_MOTION_GLIDE_MAX) / 100.0;
+		(glide_vertical ? motion.from.y : motion.from.x) -= distance / 2;
+		(glide_vertical ? motion.to.y : motion.to.x) += distance / 2;
+		}
+	if (tilt)
+		{
+		const double angle = tilt_sign * std::clamp(settings.tilt_angle, SLIDE_MOTION_TILT_MIN, SLIDE_MOTION_TILT_MAX);
+		(tilt_straightens && !at_rest ? motion.from : motion.to).roll = angle;
+		}
+	if (tilt_3d)
+		{
+		const double angle = std::clamp(settings.tilt_3d_angle, SLIDE_MOTION_TILT_3D_MIN, SLIDE_MOTION_TILT_3D_MAX);
+		SlideMotionPose &far = tilt_3d_reversed && !at_rest ? motion.from : motion.to;
+		SlideMotionPose &near = tilt_3d_reversed && !at_rest ? motion.to : motion.from;
+		far.pitch = angle * std::sin(tilt_3d_direction);
+		far.yaw = angle * std::cos(tilt_3d_direction);
+		// Swing through the flat position instead of ending there.
+		near.pitch = -far.pitch / 3;
+		near.yaw = -far.yaw / 3;
+		}
+	if (at_rest) motion.from = SlideMotionPose();
 
 	return motion;
 }
 
-double SlideMotion::scale() const
+SlideMotionPose SlideMotion::pose(const graphene_size_t &image, const graphene_size_t &viewport) const
 {
 	const double time = duration > 0 ? static_cast<double>(elapsed) / duration : TAIL_END;
 	const double progress = time <= 1.0 ? STEADY_PART * time
 	                                    : 1.0 - ((1.0 - STEADY_PART) * std::exp(-(time - 1.0) / TAIL_TIME));
-	return scale_from + ((scale_to - scale_from) * progress);
+	double from_scale = from.scale;
+	double to_scale = to.scale;
+	if (fill)
+		{
+		// The same factor for both ends keeps a tilt from looking like a zoom.
+		const double from_factor = from.covering_scale(image, viewport) / from.scale;
+		const double to_factor = to.covering_scale(image, viewport) / to.scale;
+		const double factor = std::max({1.0, from_factor, to_factor});
+		if (!at_rest) from_scale *= factor;
+		to_scale *= factor;
+		}
+
+	SlideMotionPose current;
+	current.x = interpolate(from.x, to.x, progress);
+	current.y = interpolate(from.y, to.y, progress);
+	current.roll = interpolate(from.roll, to.roll, progress);
+	current.pitch = interpolate(from.pitch, to.pitch, progress);
+	current.yaw = interpolate(from.yaw, to.yaw, progress);
+	current.scale = interpolate(from_scale, to_scale, progress);
+	if (fill) current.scale = std::max(current.scale, current.covering_scale(image, viewport));
+	return current;
 }
 
 bool SlideMotion::finished() const
@@ -61,17 +198,25 @@ void SlideMotion::advance(gint64 frame_time)
 	last_frame = frame_time;
 }
 
-void SlideMotion::save_and_apply(GtkSnapshot *snapshot, const graphene_rect_t &image) const
+void SlideMotion::save_and_apply(GtkSnapshot *snapshot, const graphene_rect_t &image, const graphene_size_t &viewport) const
 {
-	const auto x = static_cast<float>(image.origin.x + (image.size.width * anchor_x));
-	const auto y = static_cast<float>(image.origin.y + (image.size.height * anchor_y));
-	const auto factor = static_cast<float>(scale());
-	const graphene_point_t anchor{x, y};
-	const graphene_point_t origin{-x, -y};
+	const SlideMotionPose current = pose(image.size, viewport);
+	const float center_x = image.origin.x + (image.size.width / 2);
+	const float center_y = image.origin.y + (image.size.height / 2);
+	const graphene_point_t center{static_cast<float>(center_x + (current.x * image.size.width)),
+	                              static_cast<float>(center_y + (current.y * image.size.height))};
+	const graphene_point_t origin{-center_x, -center_y};
 
 	gtk_snapshot_save(snapshot);
-	gtk_snapshot_translate(snapshot, &anchor);
-	gtk_snapshot_scale(snapshot, factor, factor);
+	gtk_snapshot_translate(snapshot, &center);
+	if (current.pitch != 0.0 || current.yaw != 0.0)
+		{
+		gtk_snapshot_perspective(snapshot, static_cast<float>(viewer_distance(viewport)));
+		gtk_snapshot_rotate_3d(snapshot, static_cast<float>(current.pitch), graphene_vec3_x_axis());
+		gtk_snapshot_rotate_3d(snapshot, static_cast<float>(current.yaw), graphene_vec3_y_axis());
+		}
+	if (current.roll != 0.0) gtk_snapshot_rotate(snapshot, static_cast<float>(current.roll));
+	gtk_snapshot_scale(snapshot, static_cast<float>(current.scale), static_cast<float>(current.scale));
 	gtk_snapshot_translate(snapshot, &origin);
 }
 
@@ -161,26 +306,96 @@ static void slide_motion_paintable_init(SlideMotionPaintable *self)
 	self->pacer = new SlideMotionPacer();
 }
 
-static void slide_motion_paintable_snapshot(GdkPaintable *paintable, GdkSnapshot *gdk_snapshot, double width, double height)
+/** Fill the parts of @p area that are outside of @p image. */
+static void slide_motion_snapshot_borders(GtkSnapshot *snapshot, const GdkRGBA &color, const graphene_rect_t &area, const graphene_rect_t &image)
 {
-	auto *self = slide_motion_paintable_cast(paintable);
-	auto *snapshot = GTK_SNAPSHOT(gdk_snapshot);
+	const float area_right = area.origin.x + area.size.width;
+	const float area_bottom = area.origin.y + area.size.height;
+	const float left = std::clamp(image.origin.x, area.origin.x, area_right);
+	const float right = std::clamp(image.origin.x + image.size.width, left, area_right);
+	const float top = std::clamp(image.origin.y, area.origin.y, area_bottom);
+	const float bottom = std::clamp(image.origin.y + image.size.height, top, area_bottom);
+	const auto append = [snapshot, &color](float x1, float y1, float x2, float y2)
+		{
+		if (x2 <= x1 || y2 <= y1) return;
+		graphene_rect_t border;
+		graphene_rect_init(&border, x1, y1, x2 - x1, y2 - y1);
+		gtk_snapshot_append_color(snapshot, &color, &border);
+		};
+
+	append(area.origin.x, area.origin.y, area_right, top);
+	append(area.origin.x, bottom, area_right, area_bottom);
+	append(area.origin.x, top, left, bottom);
+	append(right, top, area_right, bottom);
+}
+
+static void slide_motion_paintable_draw(SlideMotionPaintable *self, GtkSnapshot *snapshot, double width, double height, double opacity)
+{
 	graphene_rect_t viewport;
 	graphene_rect_init(&viewport, 0, 0, self->width, self->height);
 
 	gtk_snapshot_save(snapshot);
 	gtk_snapshot_scale(snapshot, static_cast<float>(width / self->width), static_cast<float>(height / self->height));
 	gtk_snapshot_push_clip(snapshot, &viewport);
-	if (self->background) gtk_snapshot_append_node(snapshot, self->background);
+
+	/* The layers can only be made translucent one by one if they do not
+	 * overlap. This avoids an offscreen image, except for blurred backgrounds. */
+	const bool translucent = opacity < 1.0;
+	const bool separate = translucent && self->image && self->background &&
+	                      gsk_render_node_get_node_type(self->background) == GSK_COLOR_NODE;
+	if (translucent && !separate) gtk_snapshot_push_opacity(snapshot, opacity);
+	const SlideMotionPose pose = self->motion.pose(self->bounds.size, viewport.size);
+	if (separate)
+		{
+		GdkRGBA color = *gsk_color_node_get_color(self->background);
+		color.alpha *= opacity;
+		if (pose.rotated())
+			{
+			// Extend the plane of the image beyond the window on all sides.
+			const auto margin = static_cast<float>(1.5 * std::max(viewport.size.width, viewport.size.height) / pose.scale);
+			graphene_rect_t plane = self->bounds;
+			graphene_rect_inset(&plane, -margin, -margin);
+			self->motion.save_and_apply(snapshot, self->bounds, viewport.size);
+			slide_motion_snapshot_borders(snapshot, color, plane, self->bounds);
+			gtk_snapshot_restore(snapshot);
+			}
+		else
+			{
+			graphene_rect_t image;
+			graphene_rect_init(&image,
+			                   self->bounds.origin.x + (self->bounds.size.width * (0.5 + pose.x - (pose.scale / 2))),
+			                   self->bounds.origin.y + (self->bounds.size.height * (0.5 + pose.y - (pose.scale / 2))),
+			                   self->bounds.size.width * pose.scale, self->bounds.size.height * pose.scale);
+			slide_motion_snapshot_borders(snapshot, color, viewport, image);
+			}
+		}
+	else if (self->background)
+		{
+		gtk_snapshot_append_node(snapshot, self->background);
+		}
 	if (self->image)
 		{
-		self->motion.save_and_apply(snapshot, self->bounds);
+		self->motion.save_and_apply(snapshot, self->bounds, viewport.size);
+		if (separate) gtk_snapshot_push_opacity(snapshot, opacity);
 		gtk_snapshot_append_node(snapshot, self->image);
+		if (separate) gtk_snapshot_pop(snapshot);
 		gtk_snapshot_restore(snapshot);
 		}
-	if (self->overlay) gtk_snapshot_append_node(snapshot, self->overlay);
+	if (self->overlay)
+		{
+		if (separate) gtk_snapshot_push_opacity(snapshot, opacity);
+		gtk_snapshot_append_node(snapshot, self->overlay);
+		if (separate) gtk_snapshot_pop(snapshot);
+		}
+	if (translucent && !separate) gtk_snapshot_pop(snapshot);
+
 	gtk_snapshot_pop(snapshot);
 	gtk_snapshot_restore(snapshot);
+}
+
+static void slide_motion_paintable_snapshot(GdkPaintable *paintable, GdkSnapshot *snapshot, double width, double height)
+{
+	slide_motion_paintable_draw(slide_motion_paintable_cast(paintable), GTK_SNAPSHOT(snapshot), width, height, 1.0);
 }
 
 static void slide_motion_paintable_iface_init(GdkPaintableInterface *iface)
@@ -206,10 +421,25 @@ GdkPaintable *slide_motion_paintable_new(GskRenderNode *background, GskRenderNod
 	return GDK_PAINTABLE(self);
 }
 
+bool slide_motion_is_paintable(gpointer paintable)
+{
+	return paintable && G_TYPE_CHECK_INSTANCE_TYPE(paintable, slide_motion_paintable_get_type());
+}
+
+void slide_motion_paintable_advance(GdkPaintable *paintable, gint64 frame_time)
+{
+	slide_motion_paintable_cast(paintable)->motion.advance(frame_time);
+}
+
+void slide_motion_paintable_snapshot_fade(GdkPaintable *paintable, GtkSnapshot *snapshot, double width, double height, double opacity)
+{
+	slide_motion_paintable_draw(slide_motion_paintable_cast(paintable), snapshot, width, height, opacity);
+}
+
 static gboolean slide_motion_picture_tick_cb(GtkWidget *widget, GdkFrameClock *clock, gpointer data)
 {
 	auto *paintable = gtk_picture_get_paintable(GTK_PICTURE(widget));
-	if (paintable != data) return G_SOURCE_REMOVE;
+	if (paintable != data || !slide_motion_is_paintable(paintable)) return G_SOURCE_REMOVE;
 
 	auto *self = slide_motion_paintable_cast(paintable);
 	self->motion.advance(gdk_frame_clock_get_frame_time(clock));
@@ -224,8 +454,9 @@ static gboolean slide_motion_picture_tick_cb(GtkWidget *widget, GdkFrameClock *c
 void slide_motion_picture_animate(GtkPicture *picture)
 {
 	auto *paintable = gtk_picture_get_paintable(picture);
-	if (!paintable || !G_TYPE_CHECK_INSTANCE_TYPE(paintable, slide_motion_paintable_get_type())) return;
+	if (!slide_motion_is_paintable(paintable) || slide_motion_paintable_cast(paintable)->motion.finished()) return;
 
-	gtk_widget_add_tick_callback(GTK_WIDGET(picture), slide_motion_picture_tick_cb, g_object_ref(paintable), g_object_unref);
+	// Only compared, so that a hidden picture does not retain the image.
+	gtk_widget_add_tick_callback(GTK_WIDGET(picture), slide_motion_picture_tick_cb, paintable, nullptr);
 }
 /* vim: set shiftwidth=8 softtabstop=0 cindent cinoptions={1s: */

@@ -63,7 +63,7 @@ enum ExifOrientationType {
 #endif
 
 
-GdkTexture *renderer_tiles_surface_to_texture(cairo_surface_t *surface)
+GdkTexture *renderer_tiles_surface_to_texture(cairo_surface_t *surface, bool immutable)
 {
 	if (!surface || cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) return nullptr;
 
@@ -72,7 +72,11 @@ GdkTexture *renderer_tiles_surface_to_texture(cairo_surface_t *surface)
 	const int height = cairo_image_surface_get_height(surface);
 	const int stride = cairo_image_surface_get_stride(surface);
 	// GTK retains textures after snapshotting; mutable tile pixels cannot be shared.
-	GBytes *bytes = g_bytes_new(cairo_image_surface_get_data(surface), static_cast<size_t>(stride) * height);
+	const size_t size = static_cast<size_t>(stride) * height;
+	GBytes *bytes = immutable ? g_bytes_new_with_free_func(cairo_image_surface_get_data(surface), size,
+	                                                       [](gpointer data) { cairo_surface_destroy(static_cast<cairo_surface_t *>(data)); },
+	                                                       cairo_surface_reference(surface))
+	                          : g_bytes_new(cairo_image_surface_get_data(surface), size);
 #if G_BYTE_ORDER == G_LITTLE_ENDIAN
 	constexpr GdkMemoryFormat format = GDK_MEMORY_B8G8R8X8;
 #else
@@ -2016,7 +2020,7 @@ GdkTexture *rt_composite_texture(RendererTiles *rt)
 		cairo_fill(cr);
 		}
 	cairo_destroy(cr);
-	rt->composite_texture = renderer_tiles_surface_to_texture(surface);
+	rt->composite_texture = renderer_tiles_surface_to_texture(surface, true);
 	cairo_surface_destroy(surface);
 	return rt->composite_texture;
 }
@@ -2195,7 +2199,7 @@ void rt_snapshot_scaled(void *data, GtkSnapshot *snapshot, double display_scale,
 		rt_snapshot_background(rt, image_snapshot, viewport);
 		const graphene_rect_t image = rt_image_bounds(rt);
 		const SlideMotion *motion = rt->pr->stereo_mode ? nullptr : rt->pr->motion;
-		if (motion) motion->save_and_apply(image_snapshot, image);
+		if (motion) motion->save_and_apply(image_snapshot, image, viewport.size);
 		rt_snapshot_image(rt, image_snapshot, image, motion || display_scale != std::floor(display_scale));
 		if (motion) gtk_snapshot_restore(image_snapshot);
 		gtk_snapshot_pop(image_snapshot);
@@ -2231,7 +2235,7 @@ void renderer_tiles_snapshot(RendererFuncs *renderer, GtkSnapshot *snapshot, dou
 	rt_snapshot_scaled(renderer, snapshot, display_scale);
 }
 
-GdkPaintable *renderer_tiles_capture_motion(RendererFuncs *renderer, const SlideMotion &motion, gint width, gint height)
+GdkPaintable *renderer_tiles_capture_layers(RendererFuncs *renderer, const SlideMotion &motion, gint width, gint height)
 {
 	auto *rt = reinterpret_cast<RendererTiles *>(renderer);
 	graphene_rect_t viewport;

@@ -69,15 +69,36 @@ void slideshow_transition_clear(SlideShow *ss)
 }
 
 /**
- * @brief Give the slide that was just selected its zoom and pan
+ * @brief Give the slide that was just selected its movement
  * @param same_image The image was already displayed, so it must not jump to a larger size
+ * @param update Apply changed settings to the current slide
  */
-void slideshow_motion_start(SlideShow *ss, bool same_image)
+void slideshow_motion_start(SlideShow *ss, bool same_image, bool update = false)
 {
 	auto *pr = PIXBUF_RENDERER(slideshow_visible_image(ss)->pr);
 	gboolean animations = TRUE;
 	g_object_get(gtk_widget_get_settings(GTK_WIDGET(pr)), "gtk-enable-animations", &animations, nullptr);
-	if (options->slideshow.motion == SLIDE_MOTION_NONE || !animations)
+	SlideMotionSettings settings;
+	settings.zoom = static_cast<SlideMotionMode>(options->slideshow.motion);
+	settings.zoom_strength = options->slideshow.motion_strength;
+	settings.pan = options->slideshow.motion_pan;
+	settings.pan_strength = options->slideshow.motion_pan_strength;
+	settings.glide = options->slideshow.motion_glide;
+	settings.glide_strength = options->slideshow.motion_glide_strength;
+	settings.tilt = options->slideshow.motion_tilt;
+	settings.tilt_angle = options->slideshow.motion_tilt_angle;
+	settings.tilt_3d = options->slideshow.motion_tilt_3d;
+	settings.tilt_3d_angle = options->slideshow.motion_tilt_3d_angle;
+	settings.fill = options->slideshow.motion_fill;
+	// Show the result of every change, not only of those selected for this slide.
+	settings.combine = options->slideshow.motion_combine || update;
+
+	// Cairo cannot draw images in perspective.
+	auto *native = gtk_widget_get_native(GTK_WIDGET(pr));
+	auto *renderer = native ? gtk_native_get_renderer(native) : nullptr;
+	if (renderer && GSK_IS_CAIRO_RENDERER(renderer)) settings.tilt_3d = false;
+
+	if (!settings.active() || !animations)
 		{
 		pixbuf_renderer_set_motion(pr, nullptr);
 		return;
@@ -91,8 +112,13 @@ void slideshow_motion_start(SlideShow *ss, bool same_image)
 		milliseconds += 2 * std::clamp(options->slideshow.transition_duration, 50, 5000);
 		}
 
-	const auto mode = same_image ? SLIDE_MOTION_ZOOM_IN : static_cast<SlideMotionMode>(options->slideshow.motion);
-	auto motion = SlideMotion::create(mode, options->slideshow.motion_strength, options->slideshow.motion_pan, milliseconds * 1000);
+	const guint32 seed = update && pr->motion ? pr->motion->seed : g_random_int();
+	auto motion = SlideMotion::create(settings, seed, update && pr->motion ? pr->motion->at_rest : same_image, milliseconds * 1000);
+	if (update && pr->motion)
+		{
+		motion.elapsed = pr->motion->elapsed;
+		motion.last_frame = pr->motion->last_frame;
+		}
 	motion.paused = ss->paused;
 	pixbuf_renderer_set_motion(pr, &motion);
 }
@@ -401,6 +427,16 @@ void SlideShow::next()
 	slideshow_move(this, TRUE);
 }
 
+void SlideShow::advance()
+{
+	if (should_continue() && slideshow_step(this, !reversed, TRUE))
+		{
+		slideshow_timer_reset(this);
+		return;
+		}
+	delete this;
+}
+
 void SlideShow::prev()
 {
 	slideshow_move(this, FALSE);
@@ -516,6 +552,11 @@ void SlideShow::get_index_and_total(gint &index, gint &total) const
 {
 	index = list_done.empty() ? list.size() : list_done.size();
 	total = list_done.size() + list.size();
+}
+
+void SlideShow::update_motion()
+{
+	slideshow_motion_start(this, true, true);
 }
 
 gboolean SlideShow::is_paused() const

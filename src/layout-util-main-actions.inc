@@ -2844,6 +2844,19 @@ const ActionDef main_actions[] =
 		},
 
 		{
+		"win.main-win-slideshow-effects",
+		GQ_ICON_GENERIC,
+		N_("Slideshow effects…"),
+		layout_menu_slideshow_effects_cb,
+		nullptr,
+		ActionStateType::NONE,
+		FALSE,
+		nullptr,
+		0,
+		nullptr,
+		},
+
+		{
 		"win.main-win-slideshow-faster",
 		GQ_ICON_GENERIC,
 		N_("Slideshow Faster"),

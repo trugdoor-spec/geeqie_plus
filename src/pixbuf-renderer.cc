@@ -271,6 +271,10 @@ static void pixbuf_renderer_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
 	gtk_snapshot_push_clip(snapshot, &bounds);
 	if (pr->renderer) pr->renderer->snapshot(pr->renderer, snapshot);
 	if (pr->renderer2) pr->renderer2->snapshot(pr->renderer2, snapshot);
+	if (pr->fade_image)
+		{
+		slide_motion_paintable_snapshot_fade(pr->fade_image, snapshot, bounds.size.width, bounds.size.height, pr->fade_opacity);
+		}
 	pr_loupe_snapshot(pr, snapshot);
 	gtk_snapshot_pop(snapshot);
 }
@@ -595,6 +599,7 @@ static void pixbuf_renderer_finalize(GObject *object)
 
 	delete pr->motion_pacer;
 	delete pr->motion;
+	g_clear_object(&pr->fade_image);
 }
 
 PixbufRenderer *pixbuf_renderer_new()
@@ -2967,6 +2972,52 @@ void pixbuf_renderer_set_motion(PixbufRenderer *pr, const SlideMotion *motion)
 		{
 		pr->motion_tick_id = gtk_widget_add_tick_callback(GTK_WIDGET(pr), pr_motion_tick_cb, nullptr, nullptr);
 		}
+	gtk_widget_queue_draw(GTK_WIDGET(pr));
+}
+
+static gboolean pr_fade_tick_cb(GtkWidget *widget, GdkFrameClock *clock, gpointer)
+{
+	auto *pr = PIXBUF_RENDERER(widget);
+	const gint64 now = gdk_frame_clock_get_frame_time(clock);
+
+	slide_motion_paintable_advance(pr->fade_image, now);
+	gtk_widget_queue_draw(widget);
+	if (pr->fade_start == 0)
+		{
+		// The first frame uploads the new image, which can take longer than a frame lasts.
+		if (pr->fade_opacity < 1.0) pr->fade_start = now;
+		pr->fade_opacity = 0.999; // Not opaque, or GTK would skip the image below.
+		return G_SOURCE_CONTINUE;
+		}
+
+	const double progress = static_cast<double>(now - pr->fade_start) / pr->fade_duration;
+	if (progress < 1.0)
+		{
+		pr->fade_opacity = std::min(0.999, 1.0 - (progress * progress * (3.0 - (2.0 * progress))));
+		return G_SOURCE_CONTINUE;
+		}
+
+	pr->fade_tick_id = 0;
+	g_clear_object(&pr->fade_image);
+	return G_SOURCE_REMOVE;
+}
+
+void pixbuf_renderer_fade_from(PixbufRenderer *pr, GdkPaintable *previous, guint duration)
+{
+	g_return_if_fail(IS_PIXBUF_RENDERER(pr));
+
+	if (!previous && !pr->fade_image) return;
+
+	if (pr->fade_tick_id)
+		{
+		gtk_widget_remove_tick_callback(GTK_WIDGET(pr), pr->fade_tick_id);
+		pr->fade_tick_id = 0;
+		}
+	g_set_object(&pr->fade_image, previous);
+	pr->fade_start = 0;
+	pr->fade_duration = std::max<gint64>(duration, 1) * 1000;
+	pr->fade_opacity = 1.0;
+	if (previous) pr->fade_tick_id = gtk_widget_add_tick_callback(GTK_WIDGET(pr), pr_fade_tick_cb, nullptr, nullptr);
 	gtk_widget_queue_draw(GTK_WIDGET(pr));
 }
 

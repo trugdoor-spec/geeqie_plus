@@ -118,6 +118,10 @@
         <attribute name="label" translatable="yes">Pause slideshow</attribute>
       </item>
       <item>
+        <attribute name="action">win.layout-image-slideshow-effects</attribute>
+        <attribute name="label" translatable="yes">Slideshow effects…</attribute>
+      </item>
+      <item>
         <attribute name="action">win.layout-image-fullscreen</attribute>
         <attribute name="label" translatable="yes">Fullscreen</attribute>
       </item>

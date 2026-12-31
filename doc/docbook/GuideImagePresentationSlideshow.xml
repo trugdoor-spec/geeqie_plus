@@ -135,6 +135,55 @@
     <para>Manual next and previous commands still step forward and backward respectively, without changing automatic playback direction. With random playback, reverse follows the current shuffled sequence. With repeat enabled, backward playback wraps from the first image to the last; recursive folders and saved collections are rescanned at the cycle boundary. Without repeat, backward playback stops at the first image. Each new slide show starts in the forward direction.</para>
     <para />
   </section>
+  <section id="Slideshoweffects">
+    <title>Slideshow effects</title>
+    <para>Images can move slowly while they are displayed. This is off by default. To adjust it, choose <menuchoice><guimenu>View</guimenu><guisubmenu>Slideshow</guisubmenu><guimenuitem>Slideshow effects…</guimenuitem></menuchoice>, select <guimenuitem>Slideshow effects…</guimenuitem> in the context menu of the image, or press <keycombo><keycap>Ctrl</keycap><keycap>Shift</keycap><keycap>F</keycap></keycombo>. The window can stay open during a slide show, also in fullscreen, and changes are applied to the displayed image immediately. Press <keycap>Escape</keycap> in the window to close it.</para>
+    <variablelist>
+      <varlistentry>
+        <term><guibutton>Subtle</guibutton>, <guibutton>Lively</guibutton>, <guibutton>Off</guibutton></term>
+        <listitem>
+          <para>Select a combination of effects, or no movement.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><guilabel>Zoom</guilabel>, <guilabel>Pan while zooming</guilabel></term>
+        <listitem>
+          <para>Zoom in, out, or in a random direction. With Pan, the image is zoomed towards or away from a random corner area instead of the center, so that it also drifts.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><guilabel>Glide</guilabel></term>
+        <listitem>
+          <para>Move the image sideways or vertically.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><guilabel>Tilt</guilabel>, <guilabel>3D tilt</guilabel></term>
+        <listitem>
+          <para>Rotate the image slightly on the screen, or turn it in depth so that one side comes closer. 3D tilt is not available with the Cairo renderer.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><guilabel>Fill edges</guilabel></term>
+        <listitem>
+          <para>Enlarge the image just enough that tilting and gliding do not uncover more background. The edges of the image are cropped if it fills the view. Without this option the whole image tilts in front of the background.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><guilabel>Use all selected effects on every image</guilabel></term>
+        <listitem>
+          <para>Otherwise each image gets a random mix of the selected effects.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><guibutton>Next image</guibutton></term>
+        <listitem>
+          <para>Show the next image with its transition, or start a slide show.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>An image that is already displayed when the slide show starts always moves away from its normal position. The movement continues during transitions and stops while the slide show is paused. Effects are not used for stereo images, or when desktop animations are disabled; the window displays a message in that case. Desktops can disable animations during a remote connection.</para>
+  </section>
   <section id="Slideshowplaybackspeed">
     <title>Changing playback speed</title>
     <para>In the main window, press <keycombo><keycap>Ctrl</keycap><keycap>Shift</keycap><keycap>Page Down</keycap></keycombo> to decrease the interval by 0.5 seconds (faster), or <keycombo><keycap>Ctrl</keycap><keycap>Shift</keycap><keycap>Page Up</keycap></keycombo> to increase it by 0.5 seconds (slower). These commands are also available in <menuchoice><guimenu>View</guimenu><guisubmenu>Slideshow</guisubmenu></menuchoice>. Shortcuts can be changed in Preferences; existing user assignments override these defaults.</para>

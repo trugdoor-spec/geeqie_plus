@@ -300,6 +300,12 @@ struct PixbufRenderer
 	SlideMotionPacer *motion_pacer; /**< owned; exists together with motion */
 	guint motion_tick_id;
 
+	GdkPaintable *fade_image; /**< owned; previous image while it fades out */
+	gint64 fade_start; /**< frame time, 0 until this image was drawn once */
+	gint64 fade_duration; /**< microseconds */
+	double fade_opacity;
+	guint fade_tick_id;
+
 	gint orientation;
 
 	gint stereo_mode;
@@ -415,6 +421,12 @@ void pixbuf_renderer_copy(PixbufRenderer *pr, PixbufRenderer *source);
  * @param motion Copied; nullptr returns to the still image
  */
 void pixbuf_renderer_set_motion(PixbufRenderer *pr, const SlideMotion *motion);
+
+/** Fade from a previous image to the current one, which must be completely rendered.
+ * @param previous Created by slide_motion_paintable_new(); nullptr ends the fade
+ * @param duration Milliseconds
+ */
+void pixbuf_renderer_fade_from(PixbufRenderer *pr, GdkPaintable *previous, guint duration);
 
 void pixbuf_renderer_area_changed(PixbufRenderer *pr, GdkRectangle area);
 

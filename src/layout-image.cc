@@ -61,6 +61,7 @@
 #include "pixbuf-util.h"
 #include "print.h"
 #include "rcfile.h"
+#include "slideshow-effects.h"
 #include "slideshow.h"
 #include "ui-fileops.h"
 #include "ui-menu.h"
@@ -133,6 +134,7 @@ void layout_image_full_screen_start(LayoutWindow *lw)
 			lw->image = fs->normal_imd;
 
 		lw->full_screen = nullptr;
+		slideshow_effects_update_parent(lw);
 	};
 	lw->full_screen = fullscreen_start(lw->window, lw->image,
 	                                   layout_image_fullscreen_stop_func);
@@ -148,6 +150,7 @@ void layout_image_full_screen_start(LayoutWindow *lw)
 	lw->touchpad_zoom = touchpad_zoom_new(lw->full_screen->imd->pr, lw);
 
 	layout_actions_add_window(lw, lw->full_screen->window);
+	slideshow_effects_update_parent(lw);
 
 	image_osd_copy_status(lw->full_screen->normal_imd, lw->image);
 	layout_image_animate_update_image(lw);
@@ -817,6 +820,11 @@ static void layout_image_pop_menu_slideshow_cb(GSimpleAction *, GVariant *, gpoi
 {
 	auto lw = static_cast<LayoutWindow *>(data);
 	layout_image_slideshow_toggle(lw);
+}
+
+static void layout_image_pop_menu_slideshow_effects_cb(GSimpleAction *, GVariant *, gpointer data)
+{
+	slideshow_effects_show(static_cast<LayoutWindow *>(data));
 }
 
 static void layout_image_pop_menu_slideshow_pause_cb(GSimpleAction *, GVariant *, gpointer data)

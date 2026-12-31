@@ -253,6 +253,15 @@ ConfOptions *conf_options_new()
 	options->slideshow.motion = SLIDE_MOTION_NONE;
 	options->slideshow.motion_strength = 8;
 	options->slideshow.motion_pan = TRUE;
+	options->slideshow.motion_pan_strength = 100;
+	options->slideshow.motion_glide = FALSE;
+	options->slideshow.motion_glide_strength = 5;
+	options->slideshow.motion_tilt = FALSE;
+	options->slideshow.motion_tilt_angle = 2;
+	options->slideshow.motion_tilt_3d = FALSE;
+	options->slideshow.motion_tilt_3d_angle = 6;
+	options->slideshow.motion_fill = TRUE;
+	options->slideshow.motion_combine = FALSE;
 
 	options->thumbnails.cache_into_dirs = FALSE;
 	options->thumbnails.enable_caching = TRUE;

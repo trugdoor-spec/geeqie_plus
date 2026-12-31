@@ -53,6 +53,8 @@ struct SlideShow
 
 	void next();
 	void prev();
+	/** Show the next slide as automatic playback does, with its transition. Can delete this. */
+	void advance();
 
 	static SlideShow *start_from_filelist(LayoutWindow *target_lw, ImageWindow *imd,
 	                                      GList *list, const StopFunc &stop_func,
@@ -69,6 +71,8 @@ struct SlideShow
 	gboolean is_paused() const;
 	void pause_toggle();
 	void reverse_toggle();
+	/** Apply changed motion options to the displayed slide. */
+	void update_motion();
 
 	LayoutWindow *lw = nullptr;        /**< use this window to display the slideshow */
 	ImageWindow *imd = nullptr;        /**< use this window only if lw is not available,
