@@ -1,4 +1,57 @@
-# Geeqie
+# Geeqie Plus
+
+A modified version of [Geeqie](https://github.com/BestImageViewer/geeqie), the
+free image viewer and organizer, with livelier slideshows, a random sort order
+and a portable Windows version. This is an unofficial fork and is not supported
+by the Geeqie project.
+
+## Download
+
+| | |
+| --- | --- |
+| **Windows, portable** | [Download the ZIP](https://github.com/trugdoor-spec/geeqie_plus/releases/download/continuous/geeqie-windows-x86_64-portable.zip), extract all of it, then start `Geeqie.exe` |
+| **Windows, installer** | [Download the setup program](https://github.com/trugdoor-spec/geeqie_plus/releases/download/continuous/geeqie-windows-x86_64-setup.exe) |
+| **Linux** | [Download the AppImage](https://github.com/trugdoor-spec/geeqie_plus/releases/download/continuous/Geeqie-latest-x86_64.AppImage) |
+
+These are pre-release builds, made automatically from this repository. The
+Windows files are not signed, so Windows may show an "unknown publisher"
+warning.
+
+## What is different from Geeqie
+
+### Slideshow effects
+
+* Photos can slowly zoom, pan, glide, tilt or tilt in 3D while they are shown. Each photo gets a random mix of the effects you choose, or all of them.
+* A control panel adjusts the effects, display time and transitions while the slideshow runs, also in fullscreen. Changes appear on the current photo straight away.
+* **Subtle** and **Lively** presets give you a quick start.
+* Cross-fades are smoother, especially on 4K screens.
+
+The effects are off by default. Start a slideshow, then press
+**Ctrl+Shift+F** or choose **View → Slideshow → Slideshow effects…** to open
+the panel. Nothing moves if animations are turned off in your system settings.
+
+### Random sort order
+
+Choose **Random** as the sort order to shuffle the file list itself, not just
+the slideshow.
+
+### Portable Windows version
+
+Settings, collections and thumbnails stay in a `settings` folder next to the
+program, so you can carry it on a USB drive. It can run alongside an installed
+Geeqie.
+
+### Fixes
+
+* Leaving fullscreen while a photo is still loading no longer crashes Geeqie.
+* The fullscreen background keeps its color during a slideshow.
+
+The changes are on the
+[feature/random-sort](https://github.com/trugdoor-spec/geeqie_plus/commits/feature/random-sort)
+branch. Everything below is from the original Geeqie project, and its links and
+build badges lead there.
+
+## About Geeqie
 
 [![Build Status](https://github.com/BestImageViewer/geeqie/actions/workflows/check-build-actions.yml/badge.svg)](https://github.com/BestImageViewer/geeqie/actions/workflows/check-build-actions.yml)
 [![AppImage Build Status](https://github.com/BestImageViewer/geeqie/actions/workflows/appimage-x86_64.yml/badge.svg)](https://github.com/BestImageViewer/geeqie/actions/workflows/appimage-x86_64.yml)
