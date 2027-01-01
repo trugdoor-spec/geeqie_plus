@@ -25,6 +25,8 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <glib-object.h>
@@ -45,6 +47,8 @@ struct ViewDirInfoTree
 {
 	guint drop_expand_id; /**< event source id */
 	gint busy_ref;
+	guint scroll_id; /**< tick callback that scrolls to the current folder */
+	guint scroll_frames;
 };
 
 #define VDTREE(_vd_) ((ViewDirInfoTree *)((_vd_)->info))
@@ -249,9 +253,19 @@ static void vdtree_dnd_drop_expand(ViewDir *vd)
 #ifndef SHOW_ALL_DEPRECATED_WARNINGS
 G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 #endif
+static bool path_is_same_root(const gchar *a, const gchar *b)
+{
+#ifdef G_OS_WIN32
+	return g_ascii_strcasecmp(a, b) == 0;
+#else
+	return strcmp(a, b) == 0;
+#endif
+}
+
 static GList *parts_list(const gchar *path, const ViewDir *vd)
 {
-	if (*path != G_DIR_SEPARATOR) return nullptr;
+	g_autofree gchar *root = path_get_root(path);
+	if (!root) return nullptr;
 
 	GList *list = nullptr;
 
@@ -259,11 +273,13 @@ static GList *parts_list(const gchar *path, const ViewDir *vd)
 	GtkTreeIter iter;
 	gboolean valid = gtk_tree_model_get_iter_first(store, &iter);
 
-	g_auto(GStrv) parts = g_strsplit(path, G_DIR_SEPARATOR_S, -1);
+	// The first part is empty and stands for the root.
+	g_autofree gchar *relative = g_strconcat(G_DIR_SEPARATOR_S, g_path_skip_root(path), nullptr);
+	g_auto(GStrv) parts = g_strsplit(relative, G_DIR_SEPARATOR_S, -1);
 
 	for (guint i = 0; parts[i]; i++)
 		{
-		const gchar *name = (i == 0) ? G_DIR_SEPARATOR_S : parts[i];
+		const gchar *name = (i == 0) ? root : parts[i];
 		if (*name == '\0') continue;
 
 		FileData *fd = nullptr;
@@ -272,7 +288,7 @@ static GList *parts_list(const gchar *path, const ViewDir *vd)
 			NodeData *nd;
 
 			gtk_tree_model_get(store, &iter, DIR_COLUMN_POINTER, &nd, -1);
-			if (nd->fd && strcmp(nd->fd->name, name) == 0)
+			if (nd->fd && (i == 0 ? path_is_same_root(nd->fd->path, name) : strcmp(nd->fd->name, name) == 0))
 				{
 				fd = nd->fd;
 				}
@@ -459,11 +475,11 @@ gboolean vdtree_populate_path_by_iter(ViewDir *vd, GtkTreeIter *iter, gboolean f
 	if (!nd) return FALSE;
 	if (vd_is_collection(nd->fd)) return TRUE;
 
-	if (target_fd && g_str_has_prefix(target_fd->path, nd->fd->path))
+	if (target_fd && nd->fd && g_str_has_prefix(target_fd->path, nd->fd->path))
 		{
 		const gsize parent_length = strlen(nd->fd->path);
 		const gchar *relative = target_fd->path + parent_length;
-		if (parent_length == 1 || *relative == G_DIR_SEPARATOR)
+		if (path_is_root(nd->fd->path) || *relative == G_DIR_SEPARATOR)
 			{
 			if (*relative == G_DIR_SEPARATOR) ++relative;
 			if (*relative)
@@ -619,6 +635,16 @@ FileData *vdtree_populate_path(ViewDir *vd, FileData *target_fd, gboolean expand
 	vdtree_busy_push(vd);
 
 	g_autolist(PathData) list = parts_list(target_fd->path, vd);
+	if (list && !static_cast<PathData *>(list->data)->node)
+		{
+		// Network shares and new drives are not listed until they are used.
+		auto *root = static_cast<PathData *>(list->data);
+		if (isdir(root->name))
+			{
+			root->node = file_data_new_dir(root->name);
+			vdtree_add_by_data(vd, root->node, nullptr);
+			}
+		}
 
 	for (GList *work = list; work; work = work->next)
 		{
@@ -705,6 +731,29 @@ static gboolean vdtree_select_cb(GtkTreeSelection *, GtkTreeModel *, GtkTreePath
 #ifndef SHOW_ALL_DEPRECATED_WARNINGS
 G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 #endif
+/**
+ * @brief Scroll to the current folder once the rows have been laid out
+ *
+ * Scrolling has no effect in a window that is not shown yet, and rows that were
+ * expanded just now have no height. GTK removes the callback with the view.
+ */
+static void vdtree_scroll_when_shown(ViewDir *vd)
+{
+	VDTREE(vd)->scroll_frames = 0;
+	if (VDTREE(vd)->scroll_id) return;
+
+	VDTREE(vd)->scroll_id = gtk_widget_add_tick_callback(vd->view, [](GtkWidget *, GdkFrameClock *, gpointer data) -> gboolean
+		{
+		auto *vd = static_cast<ViewDir *>(data);
+		if (gtk_widget_get_height(vd->view) <= 0 || ++VDTREE(vd)->scroll_frames < 3) return G_SOURCE_CONTINUE;
+
+		VDTREE(vd)->scroll_id = 0;
+		GtkTreeIter iter;
+		if (vd->dir_fd && vd_find_row(vd, vd->dir_fd, &iter)) tree_view_row_make_visible(GTK_TREE_VIEW(vd->view), &iter, TRUE);
+		return G_SOURCE_REMOVE;
+		}, vd, nullptr);
+}
+
 gboolean vdtree_set_fd(ViewDir *vd, FileData *dir_fd)
 {
 	FileData *fd;
@@ -746,6 +795,7 @@ gboolean vdtree_set_fd(ViewDir *vd, FileData *dir_fd)
 			/* gtk_tree_view_set_cursor scrolls the window itself, but it sometimes
 			   does not work (switch from dir_list to dir_tree) */
 			tree_view_row_make_visible(GTK_TREE_VIEW(vd->view), &iter, TRUE);
+			vdtree_scroll_when_shown(vd);
 			}
 		}
 
@@ -1013,12 +1063,17 @@ G_GNUC_END_IGNORE_DEPRECATIONS
 
 static void vdtree_setup_root(ViewDir *vd)
 {
-	const gchar *path = G_DIR_SEPARATOR_S;
-	FileData *fd;
+	const std::vector<std::string> roots = path_list_roots();
+	FileData *fd = nullptr;
 
+	for (const std::string &root : roots)
+		{
+		fd = file_data_new_dir(root.c_str());
+		vdtree_add_by_data(vd, fd, nullptr);
+		}
 
-	fd = file_data_new_dir(path);
-	vdtree_add_by_data(vd, fd, nullptr);
+	// Otherwise, only the drive of the current folder is expanded.
+	if (roots.size() > 1) return;
 
 	vdtree_expand_by_data(vd, fd, TRUE);
 	vdtree_populate_path(vd, fd, FALSE, FALSE);

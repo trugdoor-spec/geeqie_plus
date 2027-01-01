@@ -406,7 +406,7 @@ ole_dep = []
 # File names are UTF-8 only if the manifest of the program says so.
 if host_machine.system() == 'windows'
     project_sources += import('windows').compile_resources('geeqie.rc', depend_files : 'geeqie.manifest')
-    ole_dep = [cc.find_library('ole32'), cc.find_library('shell32'), cc.find_library('uuid')]
+    ole_dep = [cc.find_library('ole32'), cc.find_library('shell32'), cc.find_library('uuid'), cc.find_library('netapi32')]
 endif
 
 geeqie_exe = executable('geeqie', project_sources,

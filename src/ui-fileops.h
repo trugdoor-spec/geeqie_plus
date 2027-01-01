@@ -32,6 +32,7 @@
 #include <ctime>
 #include <functional>
 #include <string>
+#include <vector>
 
 #include <gio/gio.h>
 #include <glib.h>
@@ -98,6 +99,10 @@ gchar *unique_filename(const gchar *path, const gchar *ext, const gchar *divider
 
 const gchar *filename_from_path(const gchar *path);
 bool path_is_root(const gchar *path);
+/** @returns The root folder, drive or network share that contains a path, or nullptr if the path is not absolute */
+gchar *path_get_root(const gchar *path);
+/** @returns The root folder, or all drives on Windows except network drives that are not connected */
+std::vector<std::string> path_list_roots();
 gchar *remove_trailing_slash(const gchar *path);
 gchar *remove_level_from_path(const gchar *path);
 

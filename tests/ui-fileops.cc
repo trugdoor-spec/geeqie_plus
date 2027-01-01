@@ -37,6 +37,19 @@ TEST(PathNavigation, PreservesDriveRoot)
 }
 #endif
 
+#ifndef G_OS_WIN32
+TEST(PathRootTest, FindsRootOfAbsolutePaths)
+{
+	g_autofree gchar *root = path_get_root("/a/b");
+	EXPECT_STREQ(root, "/");
+	g_autofree gchar *own_root = path_get_root("/");
+	EXPECT_STREQ(own_root, "/");
+	EXPECT_EQ(path_get_root("a/b"), nullptr);
+	EXPECT_EQ(path_get_root(nullptr), nullptr);
+	EXPECT_EQ(path_list_roots(), std::vector<std::string>{"/"});
+}
+#endif
+
 TEST(FileExtensionMatch, MatchesAsciiExtensionsInUtf8Filenames)
 {
 	EXPECT_TRUE(file_extension_match("/photos/été_日本.JPG", ".jpg"));

@@ -47,6 +47,12 @@
 
 #include <config.h>
 
+#ifdef G_OS_WIN32
+#  include <windows.h>
+
+#  include <lm.h>
+#endif
+
 #include "filefilter.h"
 #include "intl.h"
 #include "layout.h"
@@ -716,6 +722,42 @@ bool path_is_root(const gchar *path)
 {
 	const gchar *root = path + drive_prefix_length(path);
 	return G_IS_DIR_SEPARATOR(root[0]) && root[1] == '\0';
+}
+
+gchar *path_get_root(const gchar *path)
+{
+	const gchar *relative = path ? g_path_skip_root(path) : nullptr;
+	if (!relative) return nullptr;
+
+	g_autofree gchar *root = g_strndup(path, relative - path);
+	return path_is_root(root) ? g_steal_pointer(&root) : remove_trailing_slash(root);
+}
+
+std::vector<std::string> path_list_roots()
+{
+	std::vector<std::string> roots;
+#ifdef G_OS_WIN32
+	const DWORD drives = GetLogicalDrives();
+	for (gchar letter = 'A'; letter <= 'Z'; letter++)
+		{
+		if (!(drives & (1U << (letter - 'A')))) continue;
+
+		const wchar_t root[] = {static_cast<wchar_t>(letter), L':', L'\\', L'\0'};
+		if (GetDriveTypeW(root) == DRIVE_REMOTE)
+			{
+			// Looking at a drive that is not connected can take a long time.
+			wchar_t local[] = {static_cast<wchar_t>(letter), L':', L'\0'};
+			USE_INFO_1 *info = nullptr;
+			const bool disconnected = NetUseGetInfo(nullptr, local, 1, reinterpret_cast<BYTE **>(&info)) == NERR_Success &&
+			                          info->ui1_status != USE_OK;
+			if (info) NetApiBufferFree(info);
+			if (disconnected) continue;
+			}
+		roots.push_back(std::string(1, letter) + ":\\");
+		}
+#endif
+	if (roots.empty()) roots.emplace_back(G_DIR_SEPARATOR_S);
+	return roots;
 }
 
 gchar *remove_trailing_slash(const gchar *path)
