@@ -78,6 +78,7 @@ Geeqie.
 * On Windows, the folder tree shows all drives instead of only one.
 * The folder tree scrolls to the current folder when Geeqie starts.
 * Memory use no longer grows with every photo shown. Each one left a copy of its whole file in memory.
+* Choosing a folder to move or copy to no longer freezes Geeqie when the folder contains thousands of files.
 
 The changes are on the
 [feature/random-sort](https://github.com/trugdoor-spec/geeqie_plus/commits/feature/random-sort)

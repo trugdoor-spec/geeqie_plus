@@ -18,6 +18,7 @@
 #endif
 
 #include "cache.h"
+#include "filefilter.h"
 #include "history-list.h"
 #include "intl.h"
 #include "layout.h"
@@ -45,6 +46,7 @@ struct PendingFileDialog
 	gboolean *checkbox_value;
 	GtkWidget *preview_scroller;
 	gchar *preview_path;
+	GCancellable *preview_cancellable;
 	guint preview_timer_id;
 	gboolean finished;
 	gboolean accept_existing;
@@ -164,59 +166,35 @@ GtkWidget *create_archive_preview(const gchar *filename)
 }
 #endif
 
-const gchar *dir_entry_icon_name(const gchar *base_path, const gchar *entry)
+/** @brief Choose an icon from the name alone, because reading each file would block the dialog */
+const gchar *file_entry_icon_name(const gchar *name)
 {
-	g_autofree gchar *fullpath = g_build_filename(base_path, entry, nullptr);
-
-	if (isdir(fullpath))
+	switch (filter_file_get_class(name))
 		{
-		return GQ_ICON_DIRECTORY;
-		}
-	if (is_image_file(fullpath))
-		{
-		return GQ_ICON_IMAGE;
+		case FORMAT_CLASS_IMAGE:
+		case FORMAT_CLASS_RAWIMAGE:
+			return GQ_ICON_IMAGE;
+		case FORMAT_CLASS_COLLECTION:
+			return GQ_ICON_FILE_FILTER;
+		default:
+			break;
 		}
 #if HAVE_ARCHIVE
-	if (is_archive_file(fullpath))
+	if (is_archive_file(name))
 		{
 		return GQ_ICON_ARCHIVE;
 		}
 #endif
-	if (g_str_has_suffix(fullpath, ".pdf"))
+	if (g_str_has_suffix(name, ".pdf"))
 		{
 		return GQ_ICON_PDF;
 		}
-	if (g_str_has_suffix(fullpath, ".icc"))
+	if (g_str_has_suffix(name, ".icc"))
 		{
 		return GQ_ICON_GRAPHICS;
 		}
-	if (g_str_has_suffix(fullpath, GQ_COLLECTION_EXT))
-		{
-		return GQ_ICON_FILE_FILTER;
-		}
 
 	return GQ_ICON_FILE;
-}
-
-GtkWidget *create_dir_preview_row(const gchar *base_path, const gchar *entry)
-{
-	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-	gtk_widget_set_margin_top(box, 2);
-	gtk_widget_set_margin_bottom(box, 2);
-	gtk_widget_set_margin_start(box, 4);
-	gtk_widget_set_margin_end(box, 4);
-
-	GtkWidget *icon = ui_image_new_from_icon_name(dir_entry_icon_name(base_path, entry));
-	gtk_image_set_pixel_size(GTK_IMAGE(icon), 16);
-	gtk_box_append(GTK_BOX(box), icon);
-
-	GtkWidget *label = gtk_label_new(entry);
-	gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
-	gtk_label_set_xalign(GTK_LABEL(label), 0.0);
-	gtk_widget_set_hexpand(label, TRUE);
-	gtk_box_append(GTK_BOX(box), label);
-
-	return box;
 }
 
 GtkWidget *create_text_preview(const gchar *filename)
@@ -356,83 +334,101 @@ GtkWidget *create_pdf_preview(const gchar *filename)
 }
 #endif
 
-gboolean entry_is_dir(const gchar *dir_path, const std::string &entry)
+/** @brief Input and output of the thread that reads a folder or an image */
+struct PreviewLoad
 {
-	g_autofree gchar *full_path = g_build_filename(dir_path, entry.c_str(), nullptr);
-	return g_file_test(full_path, G_FILE_TEST_IS_DIR);
+	std::string path;
+	std::string thumb_path;
+	gint width;
+	gint height;
+	bool is_dir;
+	std::vector<std::string> dirs;
+	std::vector<std::string> files;
+	GdkPixbuf *pixbuf;
+};
+
+void preview_load_free(gpointer data)
+{
+	auto *load = static_cast<PreviewLoad *>(data);
+	g_clear_object(&load->pixbuf);
+	delete load;
 }
 
-GtkWidget *create_dir_preview(const gchar *dir_path)
+void preview_load_dir(PreviewLoad *load, GCancellable *cancellable)
 {
-	GtkWidget *listbox = gtk_list_box_new();
-	gtk_list_box_set_selection_mode(GTK_LIST_BOX(listbox), GTK_SELECTION_NONE);
+	g_autoptr(GFile) dir = g_file_new_for_path(load->path.c_str());
+	g_autoptr(GFileEnumerator) entries = g_file_enumerate_children(dir, G_FILE_ATTRIBUTE_STANDARD_DISPLAY_NAME "," G_FILE_ATTRIBUTE_STANDARD_TYPE,
+	                                                               G_FILE_QUERY_INFO_NONE, cancellable, nullptr);
+	if (!entries) return;
 
-	g_autoptr(GError) error = nullptr;
-	GDir *dir = g_dir_open(dir_path, 0, &error);
-	if (!dir)
+	while (true)
 		{
-		if (error)
-			{
-			log_printf("Dir preview failed: %s\n", error->message); // NOTRANSLATE: Diagnostic message.
-			}
-		return nullptr;
+		g_autoptr(GFileInfo) info = g_file_enumerator_next_file(entries, cancellable, nullptr);
+		if (!info) break;
+		auto &names = g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY ? load->dirs : load->files;
+		names.emplace_back(g_file_info_get_display_name(info));
 		}
 
-	std::vector<std::string> entries;
-	const gchar *entry;
-
-	while ((entry = g_dir_read_name(dir)) != nullptr)
-		{
-		entries.emplace_back(entry);
-		}
-
-	g_dir_close(dir);
-
-	std::sort(entries.begin(), entries.end(), [&](const std::string &a, const std::string &b)
-		{
-		const bool dir_a = entry_is_dir(dir_path, a);
-		const bool dir_b = entry_is_dir(dir_path, b);
-
-		if (dir_a != dir_b)
-			{
-			return dir_a;
-			}
-
-		return a < b;
-		});
-
-	for (const auto &dir_entry : entries)
-		{
-		gtk_list_box_append(GTK_LIST_BOX(listbox), create_dir_preview_row(dir_path, dir_entry.c_str()));
-		}
-
-	return listbox;
+	std::sort(load->dirs.begin(), load->dirs.end());
+	std::sort(load->files.begin(), load->files.end());
 }
 
-GtkWidget *create_image_preview(const gchar *file_path)
+void preview_load_thread(GTask *task, gpointer, gpointer data, GCancellable *cancellable)
 {
-	g_autofree gchar *thumb_file = cache_find_location(CacheType::THUMB, file_path);
-	g_autoptr(GdkPixbuf) pixbuf = nullptr;
-
-	if (thumb_file)
+	auto *load = static_cast<PreviewLoad *>(data);
+	if (load->is_dir)
 		{
-		pixbuf = gdk_pixbuf_new_from_file(thumb_file, nullptr);
+		preview_load_dir(load, cancellable);
 		}
-
-	if (!pixbuf)
+	else
 		{
-		g_autoptr(GdkPixbuf) orig_pixbuf = gdk_pixbuf_new_from_file(file_path, nullptr);
-		if (orig_pixbuf)
+		if (!load->thumb_path.empty()) load->pixbuf = gdk_pixbuf_new_from_file(load->thumb_path.c_str(), nullptr);
+		if (!load->pixbuf && !g_cancellable_is_cancelled(cancellable))
 			{
-			pixbuf = gdk_pixbuf_scale_simple(orig_pixbuf, options->thumbnails.size.width, options->thumbnails.size.height, GDK_INTERP_BILINEAR);
+			load->pixbuf = gdk_pixbuf_new_from_file_at_scale(load->path.c_str(), load->width, load->height, TRUE, nullptr);
 			}
 		}
+	g_task_return_boolean(task, TRUE);
+}
 
-	if (!pixbuf)
+/** @brief List the entries of a folder, with widgets only for the rows that are visible */
+GtkWidget *create_dir_preview(const PreviewLoad *load)
+{
+	auto *names = gtk_string_list_new(nullptr);
+	// The first character tells folders from files.
+	for (const std::string &name : load->dirs) gtk_string_list_append(names, ("/" + name).c_str());
+	for (const std::string &name : load->files) gtk_string_list_append(names, (" " + name).c_str());
+
+	auto *factory = gtk_signal_list_item_factory_new();
+	g_signal_connect(factory, "setup", G_CALLBACK(+[](GtkSignalListItemFactory *, GtkListItem *item, gpointer)
 		{
-		return nullptr;
-		}
+		GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+		GtkWidget *icon = gtk_image_new();
+		gtk_image_set_pixel_size(GTK_IMAGE(icon), 16);
+		gtk_box_append(GTK_BOX(box), icon);
 
+		GtkWidget *label = gtk_label_new(nullptr);
+		gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+		gtk_label_set_xalign(GTK_LABEL(label), 0.0);
+		gtk_widget_set_hexpand(label, TRUE);
+		gtk_box_append(GTK_BOX(box), label);
+
+		gtk_list_item_set_activatable(item, FALSE);
+		gtk_list_item_set_child(item, box);
+		}), nullptr);
+	g_signal_connect(factory, "bind", G_CALLBACK(+[](GtkSignalListItemFactory *, GtkListItem *item, gpointer)
+		{
+		const gchar *entry = gtk_string_object_get_string(GTK_STRING_OBJECT(gtk_list_item_get_item(item)));
+		GtkWidget *icon = gtk_widget_get_first_child(gtk_list_item_get_child(item));
+		ui_image_set_from_icon_name(GTK_IMAGE(icon), entry[0] == '/' ? GQ_ICON_DIRECTORY : file_entry_icon_name(entry + 1));
+		gtk_label_set_text(GTK_LABEL(gtk_widget_get_next_sibling(icon)), entry + 1);
+		}), nullptr);
+
+	return gtk_list_view_new(GTK_SELECTION_MODEL(gtk_no_selection_new(G_LIST_MODEL(names))), factory);
+}
+
+GtkWidget *create_image_preview(GdkPixbuf *pixbuf)
+{
 	g_autoptr(GdkTexture) texture = pixbuf_to_texture(pixbuf);
 	GtkWidget *picture = gtk_picture_new_for_paintable(GDK_PAINTABLE(texture));
 	gtk_picture_set_content_fit(GTK_PICTURE(picture), GTK_CONTENT_FIT_CONTAIN);
@@ -455,10 +451,6 @@ GtkWidget *create_placeholder_preview()
 
 GtkWidget *create_preview_for_file(const gchar *file_name)
 {
-	if (isdir(file_name))
-		{
-		return create_dir_preview(file_name);
-		}
 	if (isfile(file_name) && g_str_has_suffix(file_name, ".icc"))
 		{
 		return create_icc_preview(file_name);
@@ -479,12 +471,47 @@ GtkWidget *create_preview_for_file(const gchar *file_name)
 		{
 		return create_text_preview(file_name);
 		}
-	if (is_image_file(file_name))
-		{
-		return create_image_preview(file_name);
-		}
 
 	return nullptr;
+}
+
+void preview_loaded_cb(GObject *, GAsyncResult *result, gpointer data)
+{
+	// The dialog may be gone if the task was cancelled.
+	if (!g_task_propagate_boolean(G_TASK(result), nullptr)) return;
+
+	auto *pending = static_cast<PendingFileDialog *>(data);
+	const auto *load = static_cast<const PreviewLoad *>(g_task_get_task_data(G_TASK(result)));
+	GtkWidget *preview = nullptr;
+	if (load->is_dir) preview = create_dir_preview(load);
+	else if (load->pixbuf) preview = create_image_preview(load->pixbuf);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(pending->preview_scroller), preview ? preview : create_placeholder_preview());
+}
+
+void preview_cancel(PendingFileDialog *pending)
+{
+	if (pending->preview_cancellable) g_cancellable_cancel(pending->preview_cancellable);
+	g_clear_object(&pending->preview_cancellable);
+}
+
+/** @brief Read a folder or an image in another thread, and show it when it is complete */
+void preview_load_start(PendingFileDialog *pending, const gchar *path, bool is_dir)
+{
+	auto *load = new PreviewLoad{};
+	load->path = path;
+	load->is_dir = is_dir;
+	load->width = options->thumbnails.size.width;
+	load->height = options->thumbnails.size.height;
+	if (!is_dir)
+		{
+		g_autofree gchar *thumb_path = cache_find_location(CacheType::THUMB, path);
+		if (thumb_path) load->thumb_path = thumb_path;
+		}
+
+	pending->preview_cancellable = g_cancellable_new();
+	g_autoptr(GTask) task = g_task_new(nullptr, pending->preview_cancellable, preview_loaded_cb, pending);
+	g_task_set_task_data(task, load, preview_load_free);
+	g_task_run_in_thread(task, preview_load_thread);
 }
 
 void update_preview(PendingFileDialog *pending)
@@ -507,7 +534,22 @@ void update_preview(PendingFileDialog *pending)
 	g_free(pending->preview_path);
 	pending->preview_path = g_strdup(file_name);
 
-	GtkWidget *new_preview = file_name ? create_preview_for_file(file_name) : nullptr;
+	preview_cancel(pending);
+	GtkWidget *new_preview = nullptr;
+	if (file_name && isdir(file_name))
+		{
+		preview_load_start(pending, file_name, true);
+		new_preview = gtk_label_new(nullptr);
+		}
+	else if (file_name)
+		{
+		new_preview = create_preview_for_file(file_name);
+		if (!new_preview && is_image_file(file_name))
+			{
+			preview_load_start(pending, file_name, false);
+			new_preview = gtk_label_new(nullptr);
+			}
+		}
 	if (!new_preview)
 		{
 		new_preview = create_placeholder_preview();
@@ -781,6 +823,7 @@ void file_dialog_destroy_cb(GtkWidget *, gpointer data)
 		}
 
 	if (pending->preview_timer_id) g_source_remove(pending->preview_timer_id);
+	preview_cancel(pending);
 
 	g_free(pending->preview_path);
 	g_clear_object(&pending->navigation_child);
@@ -795,6 +838,17 @@ void add_filters(GtkFileChooser *chooser, const FileDialogData &fdd)
 #ifndef SHOW_ALL_DEPRECATED_WARNINGS
 	G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 #endif
+	if (fdd.action == FileDialogAction::SELECT_FOLDER)
+		{
+		// Files cannot be selected, and preparing thousands of them takes long. The preview lists them.
+		GtkFileFilter *folder_filter = gtk_file_filter_new();
+		gtk_file_filter_set_name(folder_filter, _("Folders"));
+		gtk_file_filter_add_mime_type(folder_filter, "inode/directory"); // NOTRANSLATE: MIME type.
+		gtk_file_chooser_add_filter(chooser, folder_filter);
+		gtk_file_chooser_set_filter(chooser, folder_filter);
+		return;
+		}
+
 	GtkFileFilter *all_filter = gtk_file_filter_new();
 	gtk_file_filter_set_name(all_filter, _("All files"));
 	gtk_file_filter_add_pattern(all_filter, "*");

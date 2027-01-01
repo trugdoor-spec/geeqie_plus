@@ -151,6 +151,71 @@ TEST(FileChooserDestination, BreadcrumbClearsChildButExplicitSelectionRemains)
 	g_rmdir(directory);
 }
 
+TEST(FileChooserPreview, LargeFolderCreatesWidgetsOnlyForVisibleRows)
+{
+	if (!gtk_init_check() || !gdk_display_get_default()) GTEST_SKIP() << "Requires a display";
+	if (!options) options = conf_options_new();
+	constexpr gint files = 500;
+	g_autofree gchar *directory = g_dir_make_tmp("geeqie-preview-XXXXXX", nullptr);
+	ASSERT_NE(directory, nullptr);
+	g_autofree gchar *child_path = g_build_filename(directory, "z folder", nullptr);
+	ASSERT_EQ(g_mkdir(child_path, 0700), 0);
+	for (gint i = 0; i < files; ++i)
+		{
+		g_autofree gchar *name = g_strdup_printf("%s%sfile %03d.png", directory, G_DIR_SEPARATOR_S, i);
+		ASSERT_TRUE(g_file_set_contents(name, "x", 1, nullptr));
+		}
+
+	// Close one dialog while the folder is read, and let the other one show it.
+	for (const bool wait : {false, true})
+		{
+		FileDialogData data{};
+		data.action = FileDialogAction::SELECT_FOLDER;
+		data.filename = directory;
+		data.callback = [](GFile *, gpointer) {};
+		file_dialog_show(data);
+		auto *windows = gtk_window_get_toplevels();
+		GtkWidget *dialog = nullptr;
+		for (guint i = 0; i < g_list_model_get_n_items(windows); ++i)
+			{
+			g_autoptr(GtkWindow) window = GTK_WINDOW(g_list_model_get_item(windows, i));
+			if (GTK_IS_DIALOG(window)) dialog = GTK_WIDGET(window);
+			}
+		ASSERT_NE(dialog, nullptr);
+		if (wait)
+			{
+			GtkWidget *view = nullptr;
+			ASSERT_TRUE(wait_for([&]()
+				{
+				view = find_widget(dialog, [](GtkWidget *widget)
+					{
+					if (!GTK_IS_LIST_VIEW(widget)) return false;
+					auto *model = gtk_list_view_get_model(GTK_LIST_VIEW(widget));
+					return model && g_list_model_get_n_items(G_LIST_MODEL(model)) == files + 1;
+					});
+				return view && gtk_widget_get_first_child(view);
+				}));
+			g_autoptr(GtkStringObject) first = GTK_STRING_OBJECT(g_list_model_get_item(G_LIST_MODEL(gtk_list_view_get_model(GTK_LIST_VIEW(view))), 0));
+			EXPECT_STREQ(gtk_string_object_get_string(first), "/z folder");
+			gint rows = 0;
+			for (auto *row = gtk_widget_get_first_child(view); row; row = gtk_widget_get_next_sibling(row)) rows++;
+			EXPECT_LT(rows, files);
+			}
+		gtk_window_destroy(GTK_WINDOW(dialog));
+		while (g_main_context_iteration(nullptr, FALSE)) {}
+		}
+	g_usleep(50000);
+	while (g_main_context_iteration(nullptr, FALSE)) {}
+
+	for (gint i = 0; i < files; ++i)
+		{
+		g_autofree gchar *name = g_strdup_printf("%s%sfile %03d.png", directory, G_DIR_SEPARATOR_S, i);
+		g_remove(name);
+		}
+	g_rmdir(child_path);
+	g_rmdir(directory);
+}
+
 TEST(FileChooserDestination, AcceptExistingReturnsExistingOrNewPathWithoutReplacement)
 {
 	if (!gtk_init_check() || !gdk_display_get_default()) GTEST_SKIP() << "Requires a display";
