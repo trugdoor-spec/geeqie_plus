@@ -20,7 +20,10 @@
 
 #include "view-file.h"
 
+#include <algorithm>
 #include <memory>
+#include <utility>
+#include <vector>
 
 #include <gdk/gdk.h>
 #include <glib-object.h>
@@ -2009,6 +2012,28 @@ gint vf_filelist_compare(ViewFile *vf, const FileData *a, const FileData *b)
 
 GList *vf_filelist_sort(ViewFile *vf, GList *list)
 {
+	if (vf->sort.method == SORT_RANDOM)
+		{
+		// Calculate the position of each file only once, instead of for each comparison.
+		std::vector<std::pair<guint64, gpointer>> files;
+		for (GList *work = list; work; work = work->next)
+			{
+			files.emplace_back(FileData::FileList::random_sort_key(static_cast<FileData *>(work->data), vf->sort.random_seed), work->data);
+			}
+		std::sort(files.begin(), files.end(), [vf](const auto &a, const auto &b)
+			{
+			if (a.first != b.first) return (a.first < b.first) == !!vf->sort.ascending;
+			return vf_filelist_compare(vf, static_cast<FileData *>(a.second), static_cast<FileData *>(b.second)) < 0;
+			});
+		GList *work = list;
+		for (const auto &file : files)
+			{
+			work->data = file.second;
+			work = work->next;
+			}
+		return list;
+		}
+
 	return g_list_sort_with_data(list, [](gconstpointer a, gconstpointer b, gpointer data)
 		{
 		return vf_filelist_compare(static_cast<ViewFile *>(data), static_cast<const FileData *>(a), static_cast<const FileData *>(b));

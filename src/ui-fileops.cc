@@ -317,7 +317,14 @@ gboolean isdir(const gchar *s)
 gboolean islink(const gchar *s)
 {
 #ifdef _WIN32
-	return s && g_file_test(s, G_FILE_TEST_IS_SYMLINK);
+	if (!s) return FALSE;
+
+	// Only links and some other special files have this attribute. Reading it is faster than opening the file.
+	g_autofree gunichar2 *wide_path = g_utf8_to_utf16(s, -1, nullptr, nullptr, nullptr);
+	const DWORD attributes = wide_path ? GetFileAttributesW(reinterpret_cast<LPCWSTR>(wide_path)) : INVALID_FILE_ATTRIBUTES;
+	if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return FALSE;
+
+	return g_file_test(s, G_FILE_TEST_IS_SYMLINK);
 #else
 	struct stat st;
 

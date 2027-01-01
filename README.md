@@ -79,6 +79,8 @@ Geeqie.
 * The folder tree scrolls to the current folder when Geeqie starts.
 * Memory use no longer grows with every photo shown. Each one left a copy of its whole file in memory.
 * Choosing a folder to move or copy to no longer freezes Geeqie when the folder contains thousands of files.
+* Opening a folder with tens of thousands of photos in subfolders, and leaving it again, no longer freezes Geeqie for minutes.
+* Closing one of several windows no longer makes Geeqie crash now and then.
 
 The changes are on the
 [feature/random-sort](https://github.com/trugdoor-spec/geeqie_plus/commits/feature/random-sort)

@@ -70,23 +70,6 @@ DWORD file_attributes(const gchar *path)
 }
 #endif
 
-/**
- * @brief Position of a file in the random order selected by seed
- *
- * Deriving the position from the path keeps the order stable when a folder is
- * refreshed, and lets new files be inserted without moving the others.
- */
-guint64 random_sort_key(const FileData *fd, guint32 seed)
-{
-	guint64 key = (static_cast<guint64>(seed) << 32) | g_str_hash(fd->original_path);
-
-	// SplitMix64 finalizer: similar paths must not get similar keys.
-	key += G_GUINT64_CONSTANT(0x9e3779b97f4a7c15);
-	key = (key ^ (key >> 30)) * G_GUINT64_CONSTANT(0xbf58476d1ce4e5b9);
-	key = (key ^ (key >> 27)) * G_GUINT64_CONSTANT(0x94d049bb133111eb);
-	return key ^ (key >> 31);
-}
-
 bool file_data_is_metadata_sidecar(const FileData *fd)
 {
 	return g_ascii_strcasecmp(fd->extension, ".xmp") == 0 || g_ascii_strcasecmp(fd->extension, ".pp3") == 0 ||
@@ -453,6 +436,17 @@ gboolean FileData::FileList::read_list_real_all(const gchar *dir_path, GList **f
  *-----------------------------------------------------------------------------
  */
 
+
+guint64 FileData::FileList::random_sort_key(const FileData *fd, guint32 seed)
+{
+	guint64 key = (static_cast<guint64>(seed) << 32) | g_str_hash(fd->original_path);
+
+	// SplitMix64 finalizer: similar paths must not get similar keys.
+	key += G_GUINT64_CONSTANT(0x9e3779b97f4a7c15);
+	key = (key ^ (key >> 30)) * G_GUINT64_CONSTANT(0xbf58476d1ce4e5b9);
+	key = (key ^ (key >> 27)) * G_GUINT64_CONSTANT(0x94d049bb133111eb);
+	return key ^ (key >> 31);
+}
 
 gint FileData::FileList::sort_compare_filedata(
 	const FileData *fa, const FileData *fb, SortSettings *settings)

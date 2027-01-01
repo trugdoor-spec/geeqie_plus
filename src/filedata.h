@@ -468,6 +468,9 @@ class FileData::FileList
 		guint32 random_seed = 0;
 	};
 
+	/** Position of a file in the random order selected by seed. It depends only on the path and the seed, which
+	    keeps the order stable when a folder is refreshed, and lets new files be inserted without moving the others. */
+	static guint64 random_sort_key(const FileData *fd, guint32 seed);
 	static gint sort_compare_filedata(const FileData *fa, const FileData *fb, SortSettings *settings);
 	static gint sort_compare_filedata_full(const FileData *fa, const FileData *fb, SortType method, gboolean ascend);
 	static GList *sort(GList *list, SortSettings settings);

@@ -35,6 +35,7 @@
 #include <ctime>
 #include <fstream>
 #include <limits>
+#include <vector>
 
 #include <glib-object.h>
 
@@ -2898,19 +2899,39 @@ void FileData::file_data_send_notification(FileData *fd, NotifyType type)
 static GHashTable *file_data_monitor_pool = nullptr;
 static guint realtime_monitor_id = 0; /* event source id */
 
-static void realtime_monitor_check_cb(gpointer key, gpointer, gpointer)
+static guint realtime_monitor_check_id = 0; /* event source id */
+static std::vector<FileData *> realtime_monitor_queue; /* not referenced, compared with the pool before use */
+
+/** Check some files. Each check reads from the disk, which can take long for many folders or a slow drive. */
+static gboolean realtime_monitor_check_cb(gpointer)
 {
-	auto fd = static_cast<FileData *>(key);
+	const gint64 end = g_get_monotonic_time() + (5 * G_TIME_SPAN_MILLISECOND);
+	while (!realtime_monitor_queue.empty() && g_get_monotonic_time() < end)
+		{
+		FileData *fd = realtime_monitor_queue.back();
+		realtime_monitor_queue.pop_back();
+		if (!g_hash_table_contains(file_data_monitor_pool, fd)) continue;
 
-	file_data_check_changed_files(fd);
+		::file_data_ref(fd);
+		file_data_check_changed_files(fd);
+		DEBUG_LOG(DebugCategory::FILES, 3, "monitor %s", fd->path); // NOTRANSLATE: Diagnostic message.
+		::file_data_unref(fd);
+		}
+	if (!realtime_monitor_queue.empty()) return G_SOURCE_CONTINUE;
 
-	DEBUG_LOG(DebugCategory::FILES, 3, "monitor %s", fd->path); // NOTRANSLATE: Diagnostic message.
+	realtime_monitor_check_id = 0;
+	return G_SOURCE_REMOVE;
 }
 
 static gboolean realtime_monitor_cb(gpointer)
 {
-	if (options->update_on_time_change)
-		g_hash_table_foreach(file_data_monitor_pool, realtime_monitor_check_cb, nullptr);
+	if (!options->update_on_time_change || realtime_monitor_check_id) return G_SOURCE_CONTINUE;
+
+	g_hash_table_foreach(file_data_monitor_pool, [](gpointer key, gpointer, gpointer)
+		{
+		realtime_monitor_queue.push_back(static_cast<FileData *>(key));
+		}, nullptr);
+	if (realtime_monitor_check_cb(nullptr)) realtime_monitor_check_id = g_idle_add(realtime_monitor_check_cb, nullptr);
 	return G_SOURCE_CONTINUE;
 }
 

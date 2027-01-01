@@ -129,6 +129,65 @@ TEST_P(Subfolders, CloseWhileReading)
 	EXPECT_TRUE(vf_subfolders_reading(vf));
 }
 
+TEST_P(Subfolders, LargeTreesStayResponsive)
+{
+	constexpr int folders = 100;
+	constexpr int files_per_folder = 300;
+	std::set<std::string> expected = all_files;
+	for (int i = 0; i < folders; i++)
+		{
+		const std::string folder = "b/" + std::to_string(i);
+		fs::create_directories(directory / folder);
+		for (int j = 0; j < files_per_folder; j++)
+			{
+			const std::string name = folder + "/" + std::to_string(j) + ".png";
+			write(name);
+			expected.insert(name);
+			}
+		}
+	open("a");
+	// In random order, the files of each folder are spread over the whole list.
+	vf_sort_set(vf, {SORT_RANDOM, TRUE, FALSE});
+
+	const auto expect_rows = [this]
+		{
+		if (GetParam() != FILEVIEW_LIST) return;
+		auto *model = gtk_tree_view_get_model(GTK_TREE_VIEW(vf->listview));
+		GtkTreeIter iter;
+		gboolean valid = gtk_tree_model_get_iter_first(model, &iter);
+		for (GList *work = vf->list; work; work = work->next)
+			{
+			ASSERT_TRUE(valid);
+			FileData *fd = nullptr;
+			gtk_tree_model_get(model, &iter, 0, &fd, -1);
+			ASSERT_EQ(fd, work->data);
+			valid = gtk_tree_model_iter_next(model, &iter);
+			}
+		EXPECT_FALSE(valid);
+		};
+
+	const gint64 start = g_get_monotonic_time();
+	vf_subfolders_set(vf, TRUE);
+	open();
+	expect_files(expected);
+	expect_rows();
+
+	// Remove files from everywhere in the list.
+	for (int i = 0; i < folders; i += 2) fs::remove_all(directory / "b" / std::to_string(i));
+	for (auto name = expected.begin(); name != expected.end();)
+		{
+		if (fs::exists(directory / *name)) ++name;
+		else name = expected.erase(name);
+		}
+	vf_subfolders_rescan(vf);
+	expect_files(expected);
+	expect_rows();
+
+	open("empty");
+	EXPECT_TRUE(files().empty());
+	EXPECT_LT(g_get_monotonic_time() - start, 15 * G_TIME_SPAN_SECOND);
+}
+
 TEST_P(Subfolders, LinksToParentFoldersEnd)
 {
 	std::error_code error;

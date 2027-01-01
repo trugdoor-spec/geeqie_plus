@@ -48,6 +48,7 @@ struct ViewDirInfoList
 {
 	GList *list;
 	GtkWidget *box;
+	GtkWidget *rows; /**< the only child of box, except for menus */
 	GHashTable *labels;
 	GHashTable *buttons;
 	FileData *selected_fd;
@@ -178,13 +179,10 @@ static gboolean vdlist_populate(ViewDir *vd, gboolean clear)
 		VDLIST(vd)->list = g_list_prepend(VDLIST(vd)->list, fd);
 		}
 
-	for (GtkWidget *child = gtk_widget_get_first_child(VDLIST(vd)->box); child;)
-		{
-		auto *next = gtk_widget_get_next_sibling(child);
-		// Context menus are also parented to the box. Refresh only its rows.
-		if (!GTK_IS_POPOVER(child)) gtk_box_remove(GTK_BOX(VDLIST(vd)->box), child);
-		child = next;
-		}
+	// Add the new rows to the window all at once. GTK visits all rows again for each row that is added to
+	// or removed from a visible box.
+	if (VDLIST(vd)->rows) gtk_box_remove(GTK_BOX(VDLIST(vd)->box), VDLIST(vd)->rows);
+	GtkWidget *rows = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 
 	g_hash_table_remove_all(VDLIST(vd)->labels);
 	g_hash_table_remove_all(VDLIST(vd)->buttons);
@@ -268,10 +266,11 @@ static gboolean vdlist_populate(ViewDir *vd, gboolean clear)
 		g_hash_table_insert(VDLIST(vd)->buttons, fd, button);
 		g_hash_table_insert(VDLIST(vd)->labels, fd, name);
 
-		gtk_box_append(GTK_BOX(VDLIST(vd)->box), button);
+		gtk_box_append(GTK_BOX(rows), button);
 		work = work->next;
 		}
-
+	VDLIST(vd)->rows = rows;
+	gtk_box_prepend(GTK_BOX(VDLIST(vd)->box), rows);
 
 	vd->click_fd = nullptr;
 	vd->drop_fd = nullptr;
