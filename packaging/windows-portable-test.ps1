@@ -11,9 +11,23 @@ Expand-Archive $Zip $root
 $pictures = Join-Path $root 'Bilder ü 日本'
 Copy-Item $Images $pictures -Recurse
 New-Item -ItemType Directory (Join-Path $pictures 'Ä 語') | Out-Null
-Add-Type -Namespace Native -Name Window -MemberDefinition '[DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int index);'
+Add-Type -Namespace Native -Name Window -MemberDefinition @'
+[DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int index);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+[DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+delegate bool Callback(IntPtr window, IntPtr data);
+[DllImport("user32.dll")] static extern bool EnumWindows(Callback callback, IntPtr data);
+public static IntPtr[] Visible(uint process) {
+    var list = new System.Collections.Generic.List<IntPtr>();
+    EnumWindows((window, data) => {
+        uint owner; GetWindowThreadProcessId(window, out owner);
+        if (owner == process && IsWindowVisible(window)) list.Add(window);
+        return true; }, IntPtr.Zero);
+    return list.ToArray(); }
+'@
 
-function Test-Run([string]$folder, [switch]$IncludeSubfolders) {
+function Test-Run([string]$folder, [switch]$IncludeSubfolders, [switch]$SeparateCopies) {
     Start-Process (Join-Path $folder 'Geeqie.exe') -ArgumentList "`"$pictures`""
     $window = $null
     foreach ($i in 1..60) {
@@ -36,20 +50,35 @@ function Test-Run([string]$folder, [switch]$IncludeSubfolders) {
         $bitmap.Save($Screenshot)
     }
     if ($window.HasExited) { throw 'Geeqie stopped unexpectedly' }
-    # Opening Geeqie again starts a separate copy, which can be closed on its own.
     Start-Process (Join-Path $folder 'Geeqie.exe')
-    $second = $null
-    foreach ($i in 1..60) {
-        Start-Sleep 1
-        $second = Get-Process geeqie -ErrorAction SilentlyContinue |
-                  Where-Object { $_.Path -like "$folder\bin\*" -and $_.Id -ne $window.Id -and $_.MainWindowHandle -ne 0 }
-        if ($second) { break }
+    if ($SeparateCopies) {
+        # The separate copy can be closed on its own.
+        $second = $null
+        foreach ($i in 1..60) {
+            Start-Sleep 1
+            $second = Get-Process geeqie -ErrorAction SilentlyContinue |
+                      Where-Object { $_.Path -like "$folder\bin\*" -and $_.Id -ne $window.Id -and $_.MainWindowHandle -ne 0 }
+            if ($second) { break }
+        }
+        if (!$second) { throw 'No separate copy was started' }
+        Start-Sleep 3
+        [void]$second.CloseMainWindow()
+        if (!$second.WaitForExit(30000)) { throw 'The separate copy did not close' }
+        if ($window.HasExited) { throw 'Closing the separate copy stopped the first one' }
+    } else {
+        # The running copy opens another window.
+        foreach ($i in 1..60) {
+            Start-Sleep 1
+            $windows = @([Native.Window]::Visible($window.Id))
+            if ($windows.Count -ge 2) { break }
+        }
+        Start-Sleep 3
+        $copies = @(Get-Process geeqie | Where-Object { $_.Path -like "$folder\bin\*" }).Count
+        if ($windows.Count -ne 2 -or $copies -ne 1) { throw "Opening Geeqie again led to $($windows.Count) windows of $copies copies" }
+        [void][Native.Window]::PostMessage($windows[0], 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+        Start-Sleep 4
+        if ($window.HasExited -or @([Native.Window]::Visible($window.Id)).Count -ne 1) { throw 'Closing one window did not leave the other one' }
     }
-    if (!$second) { throw 'No separate copy was started' }
-    Start-Sleep 3
-    [void]$second.CloseMainWindow()
-    if (!$second.WaitForExit(30000)) { throw 'The separate copy did not close' }
-    if ($window.HasExited) { throw 'Closing the separate copy stopped the first one' }
     & (Join-Path $folder 'bin\geeqie.exe') --quit
     if (!$window.WaitForExit(30000)) { throw 'Geeqie did not quit' }
     # The D-Bus helper exits shortly after its last client. Nothing may keep a USB drive in use.
@@ -72,5 +101,9 @@ function Test-Run([string]$folder, [switch]$IncludeSubfolders) {
 Test-Run (Join-Path $root 'Geeqie-portable') -IncludeSubfolders
 # Settings must stay usable after the folder moves, as on a USB drive.
 Rename-Item (Join-Path $root 'Geeqie-portable') 'Moved'
-Test-Run (Join-Path $root 'Moved')
+$config = Join-Path $root 'Moved\settings\config\geeqie\geeqierc.xml'
+$text = [IO.File]::ReadAllText($config)
+if ($text -notmatch 'separate_copies = "false"') { throw 'Separate copies are not off by default' }
+[IO.File]::WriteAllText($config, $text.Replace('separate_copies = "false"', 'separate_copies = "true"'))
+Test-Run (Join-Path $root 'Moved') -SeparateCopies
 Write-Output 'Portable version works'

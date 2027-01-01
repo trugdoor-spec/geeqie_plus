@@ -37,7 +37,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
 		{
 		return fail(L"Cannot start bin\\geeqie.exe. Extract the whole ZIP file before starting Geeqie.");
 		}
-	AllowSetForegroundWindow(process.dwProcessId);
+	/* The window may belong to a copy that is already running. Any input, such as releasing Shift after
+	 * Shift+click on the taskbar, ends the permission, so renew it until the command has been sent. */
+	for (int i = 0; i < 60; i++)
+		{
+		AllowSetForegroundWindow(ASFW_ANY);
+		if (WaitForSingleObject(process.hProcess, 50) != WAIT_TIMEOUT) break;
+		}
 	CloseHandle(process.hThread);
 	CloseHandle(process.hProcess);
 	return 0;

@@ -883,6 +883,17 @@ void activate_cb(GtkApplication *app, gpointer)
 	 */
 	if (lw->window)
 		{
+		/* The first window is still hidden if more than one was restored. */
+		static bool windows_shown = false;
+		if (!windows_shown)
+			{
+			windows_shown = true;
+			layout_window_foreach([lw](LayoutWindow *other)
+			{
+				if (other != lw && !gtk_widget_get_visible(other->window)) gtk_window_present(GTK_WINDOW(other->window));
+			});
+			}
+
 		/* Command-line processing may already have entered fullscreen. */
 		GtkWidget *window = lw->full_screen ? lw->full_screen->window : lw->window;
 		gtk_window_present(GTK_WINDOW(window));

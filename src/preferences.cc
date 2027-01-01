@@ -2651,7 +2651,7 @@ static void config_tab_windows(GtkWidget *notebook, ConfOptions *c_options)
 
 	checkbox = pref_checkbox_new_int(group, _("Start a separate copy each time Geeqie is opened"),
 	                                 options->separate_copies, &c_options->separate_copies);
-	gtk_widget_set_tooltip_text(checkbox, _("Otherwise, opening Geeqie again shows the copy that is already running. Files always open in the running copy. All copies use the same settings, and the last one to close saves them"));
+	gtk_widget_set_tooltip_text(checkbox, _("Otherwise, opening Geeqie again uses the copy that is already running. Files always open in the running copy. All copies use the same settings, and the last one to close saves them"));
 
 	ct_button = pref_checkbox_new_int(group, _("Restore previous windows and layout"),
 					  options->save_window_positions, &c_options->save_window_positions);

@@ -19,5 +19,8 @@ void taskbar_init(const gchar *application_id, const gchar *prefix);
 /** @brief Make the taskbar button of a window start the launcher. Call this before the window is realized. */
 void taskbar_add_window(GtkWindow *window);
 
+/** @brief Give the keyboard focus to a window that was opened from the taskbar. GTK does this only if the application is active. */
+void taskbar_activate_window(GtkWindow *window);
+
 #endif
 /* vim: set shiftwidth=8 softtabstop=0 cindent cinoptions={1s: */

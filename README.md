@@ -47,13 +47,15 @@ the random sort order, a slideshow shuffles a whole photo collection.
 Folders with thousands of photos open much faster. On Windows, the window has a
 normal title bar, so it can be dragged to the edges of the screen to snap it.
 
-### Several copies at once
+### Several windows
 
-On Windows, opening Geeqie again starts a separate copy, for example with
-Shift+click on its taskbar icon. Each copy can be closed on its own. Photos
-opened from Explorer appear in the first copy. All copies use the same settings and
-marks, and the last one to close saves its own. Turn this off in
-**Preferences > Windows > Start a separate copy each time Geeqie is opened**.
+Press **Ctrl+N** to open another window, each with its own folder and slideshow.
+On Windows, opening Geeqie again does the same, for example with Shift+click on
+its taskbar icon. All windows are restored at the next start.
+
+To run fully separate copies instead, turn on **Preferences > Windows > Start a
+separate copy each time Geeqie is opened**. They use the same settings and marks, and
+the last one to close saves its own.
 
 ### Dragging photos into other Windows programs
 
@@ -71,6 +73,10 @@ Geeqie.
 * Leaving fullscreen while a photo is still loading no longer crashes Geeqie.
 * On Windows, folders and files can have names in any language. Geeqie crashed when a folder had a name such as "Müller".
 * The fullscreen background keeps its color during a slideshow.
+* Every window is shown when a session with several windows is restored.
+* Closing a window during its slideshow or an animated image no longer crashes Geeqie.
+* On Windows, the folder tree shows all drives instead of only one.
+* The folder tree scrolls to the current folder when Geeqie starts.
 
 The changes are on the
 [feature/random-sort](https://github.com/trugdoor-spec/geeqie_plus/commits/feature/random-sort)

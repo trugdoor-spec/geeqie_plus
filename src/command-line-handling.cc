@@ -50,6 +50,9 @@
 #include "pixbuf-renderer.h"
 #include "rcfile.h"
 #include "slideshow.h"
+#ifdef _WIN32
+#  include "taskbar.h"
+#endif
 #include "ui-fileops.h"
 #include "utilops.h"
 
@@ -1651,7 +1654,13 @@ gint process_command_line(GtkApplication *app, GApplicationCommandLine *app_comm
 
 	if (!option_found && !file_list)
 		{
-		result->activate = TRUE;
+#ifdef _WIN32
+		// Shift+click on a taskbar icon starts a program again to get another window.
+		if (g_application_command_line_get_is_remote(app_command_line))
+			taskbar_activate_window(GTK_WINDOW(layout_new_from_default()->window));
+		else
+#endif
+			result->activate = TRUE;
 		}
 
 	process_files(lw_id, file_list);

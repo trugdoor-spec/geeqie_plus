@@ -44,13 +44,17 @@ void set_property(IPropertyStore *store, const PROPERTYKEY &key, std::wstring va
 	store->SetValue(key, variant);
 }
 
-void window_realize_cb(GtkWidget *widget, gpointer)
+HWND window_get_handle(GtkWidget *widget)
 {
 	GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(widget));
-	if (!surface || !GDK_IS_WIN32_SURFACE(surface)) return;
+	return surface && GDK_IS_WIN32_SURFACE(surface) ? gdk_win32_surface_get_handle(surface) : nullptr;
+}
 
+void window_realize_cb(GtkWidget *widget, gpointer)
+{
+	HWND handle = window_get_handle(widget);
 	IPropertyStore *store = nullptr;
-	if (FAILED(SHGetPropertyStoreForWindow(gdk_win32_surface_get_handle(surface), IID_PPV_ARGS(&store)))) return;
+	if (!handle || FAILED(SHGetPropertyStoreForWindow(handle, IID_PPV_ARGS(&store)))) return;
 
 	// The identifier applies the other properties, so it must be the last one.
 	set_property(store, PKEY_AppUserModel_RelaunchCommand, L"\"" + launcher + L"\"");
@@ -77,5 +81,10 @@ void taskbar_init(const gchar *application_id, const gchar *prefix)
 void taskbar_add_window(GtkWindow *window)
 {
 	if (!launcher.empty()) g_signal_connect(window, "realize", G_CALLBACK(window_realize_cb), nullptr);
+}
+
+void taskbar_activate_window(GtkWindow *window)
+{
+	if (HWND handle = window_get_handle(GTK_WIDGET(window))) SetForegroundWindow(handle);
 }
 /* vim: set shiftwidth=8 softtabstop=0 cindent cinoptions={1s: */
