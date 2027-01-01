@@ -95,8 +95,11 @@ gboolean read_bool_option(const gchar *option, const gchar *label, const gchar *
 gboolean save_config_to_file(const gchar *utf8_path, const ConfOptions *options, LayoutWindow *lw);
 gboolean save_default_layout_options_to_file(const gchar *utf8_path, LayoutWindow *lw);
 
-gboolean load_config_from_buf(const gchar *buf, gsize size, gboolean startup, bool load_layouts = true);
-gboolean load_config_from_file(const gchar *utf8_path, gboolean startup, bool load_layouts = true);
+gboolean load_config_from_buf(const gchar *buf, gsize size, gboolean startup, bool load_layouts = true, bool single_window = false);
+gboolean load_config_from_file(const gchar *utf8_path, gboolean startup, bool load_layouts = true, bool single_window = false);
+
+/** @brief Read one global setting without loading the configuration */
+gboolean config_file_get_global_bool(const gchar *utf8_path, const gchar *name, gboolean default_value);
 
 void config_file_error(const gchar *message);
 

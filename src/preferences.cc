@@ -484,6 +484,7 @@ static void config_window_apply(const ConfOptions *c_options)
 	options->file_ops.safe_delete_folder_maxsize = c_options->file_ops.safe_delete_folder_maxsize;
 	const bool sidebar_location_changed = options->sidebars_with_tools != c_options->sidebars_with_tools;
 	options->sidebars_with_tools = c_options->sidebars_with_tools;
+	options->separate_copies = c_options->separate_copies;
 	options->save_window_positions = c_options->save_window_positions;
 	options->save_window_workspace = c_options->save_window_workspace;
 	options->save_window_monitor = c_options->save_window_monitor;
@@ -2647,6 +2648,10 @@ static void config_tab_windows(GtkWidget *notebook, ConfOptions *c_options)
 	vbox = scrolled_notebook_page(notebook, _("Windows"));
 
 	group = pref_group_new(vbox, FALSE, _("State"), GTK_ORIENTATION_VERTICAL);
+
+	checkbox = pref_checkbox_new_int(group, _("Start a separate copy each time Geeqie is opened"),
+	                                 options->separate_copies, &c_options->separate_copies);
+	gtk_widget_set_tooltip_text(checkbox, _("Otherwise, opening Geeqie again shows the copy that is already running. Files always open in the running copy. All copies use the same settings, and the last one to close saves them"));
 
 	ct_button = pref_checkbox_new_int(group, _("Restore previous windows and layout"),
 					  options->save_window_positions, &c_options->save_window_positions);

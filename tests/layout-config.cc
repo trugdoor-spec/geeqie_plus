@@ -466,6 +466,32 @@ TEST_F(PartialLayoutConfig, ProgressPriorityIsIndependentForEachWindow)
 	EXPECT_DOUBLE_EQ(gtk_progress_bar_get_fraction(GTK_PROGRESS_BAR(layout->info_progress_bar)), 0.4);
 }
 
+TEST_F(PartialLayoutConfig, SingleWindowSkipsFurtherSavedLayouts)
+{
+	const auto count = layout_window_count();
+	const std::string xml = "<gq><layout id=\"skipped-layout\"><bar/></layout><layout id=\"skipped-layout-2\"/></gq>";
+	EXPECT_TRUE(load_config_from_buf(xml.c_str(), xml.size(), TRUE, true, true));
+	EXPECT_EQ(layout_window_count(), count);
+	expect_preserved();
+}
+
+TEST(ConfigFileTest, ReadsOneGlobalSettingWithoutLoading)
+{
+	g_autofree gchar *path = nullptr;
+	const gint file = g_file_open_tmp("geeqie-rc-XXXXXX", &path, nullptr);
+	ASSERT_GE(file, 0);
+	close(file);
+
+	const std::string xml = "<gq>\n<global\nseparate_copies = \"true\"\nother = \"false\"\n><filter/></global><layout separate_copies=\"false\"/></gq>";
+	ASSERT_TRUE(g_file_set_contents(path, xml.c_str(), xml.size(), nullptr));
+	EXPECT_TRUE(config_file_get_global_bool(path, "separate_copies", FALSE));
+	EXPECT_FALSE(config_file_get_global_bool(path, "other", TRUE));
+	EXPECT_TRUE(config_file_get_global_bool(path, "missing", TRUE));
+	g_unlink(path);
+	EXPECT_TRUE(config_file_get_global_bool(path, "separate_copies", TRUE));
+	EXPECT_FALSE(config_file_get_global_bool(path, "separate_copies", FALSE));
+}
+
 TEST_F(PartialLayoutConfig, SkippingSavedLayoutsStillLoadsGlobalPreferences)
 {
 	const gboolean saved = options->tree_descend_subdirs;

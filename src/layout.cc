@@ -68,6 +68,9 @@
 #include "preferences.h"
 #include "rcfile.h"
 #include "shortcuts.h"
+#ifdef _WIN32
+#  include "taskbar.h"
+#endif
 #include "ui-bookmark.h"
 #include "ui-fileops.h"
 #include "ui-menu.h"
@@ -3545,6 +3548,9 @@ static LayoutWindow *layout_new(const LayoutOptions &lop)
 	memory_guard_register(lw->window, "Slide show", [lw]() { layout_image_slideshow_stop(lw); }); // NOTRANSLATE: Operation diagnostic name.
 	DEBUG_NAME(lw->window);
 	g_object_set_data(G_OBJECT(lw->window), "layout-window", lw);
+#ifdef _WIN32
+	taskbar_add_window(GTK_WINDOW(lw->window));
+#endif
 
 	GApplication *app = g_application_get_default();
 	register_main_window_actions(GTK_APPLICATION(app), (lw));

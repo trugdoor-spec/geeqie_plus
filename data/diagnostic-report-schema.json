@@ -198,6 +198,7 @@
     "src/rcfile.cc::write_global_attributes::save_window_workspace": "not-collected",
     "src/rcfile.cc::write_global_attributes::selectable_bars.menu_bar": "not-collected",
     "src/rcfile.cc::write_global_attributes::selectable_bars.status_bar": "not-collected",
+    "src/rcfile.cc::write_global_attributes::separate_copies": "not-collected",
     "src/rcfile.cc::write_global_attributes::selectable_bars.tool_bar": "not-collected",
     "src/rcfile.cc::write_global_attributes::shell.options": "private-text",
     "src/rcfile.cc::write_global_attributes::shell.path": "private-text",

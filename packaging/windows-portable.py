@@ -172,11 +172,10 @@ def build_launcher(prefix, directory):
     return launcher
 
 
-def build_portable(build, files, packages, prefix):
+def build_portable(build, files, packages):
     output = build / "geeqie-windows-x86_64-portable.zip"
     top = Path("Geeqie-portable")
-    with TemporaryDirectory(dir=build) as staging, ZipFile(output, "w", ZIP_DEFLATED, strict_timestamps=False) as archive:
-        archive.write(build_launcher(prefix, Path(staging)), (top / "Geeqie.exe").as_posix())
+    with ZipFile(output, "w", ZIP_DEFLATED, strict_timestamps=False) as archive:
         archive.writestr((top / "README.txt").as_posix(), PORTABLE_README)
         archive.writestr((top / "portable.txt").as_posix(), PORTABLE_MARKER)
         archive.writestr((top / "packages.txt").as_posix(), packages)
@@ -208,9 +207,11 @@ def main():
         files[destination] = source
     packages = add_notices(files, msys)
 
-    build_installer(build, files, packages)
-    if args.portable:
-        build_portable(build, files, packages, prefix)
+    with TemporaryDirectory(dir=build) as directory:
+        files[Path("Geeqie.exe")] = build_launcher(prefix, Path(directory))
+        build_installer(build, files, packages)
+        if args.portable:
+            build_portable(build, files, packages)
 
 
 if __name__ == "__main__":

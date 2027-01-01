@@ -110,6 +110,7 @@ struct GQParserData
 
 	std::stack<ParseFunc> parse_func_stack;
 	bool load_layouts = true;
+	bool single_window = false; /* do not open more than one window */
 	gboolean startup = FALSE; /* reading config for the first time - add commandline and defaults */
 };
 
@@ -452,6 +453,7 @@ static void write_global_attributes(const ConfOptions *options, RcString &rc)
 	WRITE_NL(); WRITE_UINT(*options, rectangle_draw_aspect_ratio);
 	WRITE_NL(); WRITE_BOOL(*options, rectangle_draw_portrait);
 
+	WRITE_NL(); WRITE_BOOL(*options, separate_copies);
 	WRITE_NL(); WRITE_BOOL(*options, save_window_positions);
 	WRITE_NL(); WRITE_BOOL(*options, sidebars_with_tools);
 	WRITE_NL(); WRITE_BOOL(*options, save_window_workspace);
@@ -984,6 +986,7 @@ static gboolean load_global_params(const gchar **attribute_names, const gchar **
 		if (READ_UINT_ENUM(*options, rectangle_draw_aspect_ratio)) continue;
 		if (READ_BOOL(*options, rectangle_draw_portrait)) continue;
 
+		if (READ_BOOL(*options, separate_copies)) continue;
 		if (READ_BOOL(*options, save_window_positions)) continue;
 		if (READ_BOOL(*options, sidebars_with_tools)) continue;
 		if (g_ascii_strcasecmp(option, "use_saved_window_positions_for_new_windows") == 0) continue; // NOTRANSLATE: Ignore obsolete configuration key for compatibility.
@@ -1907,6 +1910,11 @@ static void options_parse_toplevel(GQParserData *parser_data, const gchar *eleme
 			{
 			layout_update_from_config(lw, attribute_names, attribute_values);
 			}
+		else if (parser_data->single_window && layout_window_first())
+			{
+			parser_data->func_push(options_parse_skip, nullptr, nullptr);
+			return;
+			}
 		else
 			{
 			lw = layout_new_from_config(attribute_names, attribute_values, parser_data->startup);
@@ -1958,7 +1966,7 @@ static void end_element(GMarkupParseContext *,
  *-----------------------------------------------------------------------------
  */
 
-gboolean load_config_from_buf(const gchar *buf, gsize size, gboolean startup, bool load_layouts)
+gboolean load_config_from_buf(const gchar *buf, gsize size, gboolean startup, bool load_layouts, bool single_window)
 {
 	const KeywordTreeAutosaveBlock autosave_block;
 	static GMarkupParser parser = {
@@ -1976,6 +1984,7 @@ gboolean load_config_from_buf(const gchar *buf, gsize size, gboolean startup, bo
 
 	parser_data.startup = startup;
 	parser_data.load_layouts = load_layouts;
+	parser_data.single_window = single_window;
 	parser_data.func_push(options_parse_toplevel, nullptr, nullptr);
 
 	context = g_markup_parse_context_new(&parser, static_cast<GMarkupParseFlags>(0), &parser_data, nullptr);
@@ -1994,7 +2003,7 @@ gboolean load_config_from_buf(const gchar *buf, gsize size, gboolean startup, bo
 	return ret;
 }
 
-gboolean load_config_from_file(const gchar *utf8_path, gboolean startup, bool load_layouts)
+gboolean load_config_from_file(const gchar *utf8_path, gboolean startup, bool load_layouts, bool single_window)
 {
 	gsize size;
 	g_autofree gchar *buf = nullptr;
@@ -2007,7 +2016,40 @@ gboolean load_config_from_file(const gchar *utf8_path, gboolean startup, bool lo
 		return FALSE;
 		}
 
-	return load_config_from_buf(buf, size, startup, load_layouts);
+	return load_config_from_buf(buf, size, startup, load_layouts, single_window);
+}
+
+gboolean config_file_get_global_bool(const gchar *utf8_path, const gchar *name, gboolean default_value)
+{
+	struct Setting
+	{
+		const gchar *name;
+		gboolean value;
+	} setting{name, default_value};
+
+	static const GMarkupParser parser = {
+	    [](GMarkupParseContext *, const gchar *element_name, const gchar **attribute_names, const gchar **attribute_values, gpointer data, GError **)
+		{
+		if (g_ascii_strcasecmp(element_name, "global") != 0) return; // NOTRANSLATE: Configuration element.
+		auto *wanted = static_cast<Setting *>(data);
+		for (; *attribute_names; ++attribute_names, ++attribute_values)
+			{
+			read_bool_option(*attribute_names, wanted->name, *attribute_values, &wanted->value);
+			}
+		},
+	    nullptr,
+	    nullptr,
+	    nullptr,
+	    nullptr
+	};
+
+	gsize size;
+	g_autofree gchar *buf = nullptr;
+	if (!g_file_get_contents(utf8_path, &buf, &size, nullptr)) return default_value;
+
+	g_autoptr(GMarkupParseContext) context = g_markup_parse_context_new(&parser, static_cast<GMarkupParseFlags>(0), &setting, nullptr);
+	g_markup_parse_context_parse(context, buf, size, nullptr);
+	return setting.value;
 }
 
 /* vim: set shiftwidth=8 softtabstop=0 cindent cinoptions={1s: */

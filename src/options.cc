@@ -59,6 +59,13 @@ gchar *default_shell_path()
 namespace
 {
 
+/* Programs for Windows usually start again when they are opened again. */
+#ifdef _WIN32
+constexpr gboolean SEPARATE_COPIES_DEFAULT = TRUE;
+#else
+constexpr gboolean SEPARATE_COPIES_DEFAULT = FALSE;
+#endif
+
 constexpr gint DEFAULT_THUMB_WIDTH = 96;
 constexpr gint DEFAULT_THUMB_HEIGHT = 72;
 
@@ -109,6 +116,7 @@ ConfOptions *conf_options_new()
 	options->file_filter.show_parent_directory = TRUE;
 	options->file_filter.disable_file_extension_checks = FALSE;
 
+	options->separate_copies = SEPARATE_COPIES_DEFAULT;
 	options->save_window_positions = TRUE;
 	options->sidebars_with_tools = FALSE;
 	options->save_window_workspace = FALSE;
@@ -379,19 +387,25 @@ gboolean save_options(ConfOptions *options)
 	return save_config_to_file(rc_path, options, nullptr);
 }
 
-gboolean load_options(ConfOptions *, bool load_layouts)
+bool options_read_separate_copies()
+{
+	g_autofree gchar *rc_path = g_build_filename(get_rc_dir(), RC_FILE_NAME, NULL);
+	return config_file_get_global_bool(rc_path, "separate_copies", SEPARATE_COPIES_DEFAULT); // NOTRANSLATE: Configuration key.
+}
+
+gboolean load_options(ConfOptions *, bool load_layouts, bool single_window)
 {
 	gboolean success;
 
 	if (isdir(GQ_SYSTEM_WIDE_DIR))
 		{
 		g_autofree gchar *rc_path = g_build_filename(GQ_SYSTEM_WIDE_DIR, RC_FILE_NAME, NULL);
-		success = isfile(rc_path) && load_config_from_file(rc_path, TRUE, load_layouts);
+		success = isfile(rc_path) && load_config_from_file(rc_path, TRUE, load_layouts, single_window);
 		DEBUG_LOG(DebugCategory::CONFIG, success ? 2 : 1, "Loading options from %s … %s", rc_path, success ? "done" : "failed"); // NOTRANSLATE: Diagnostic message.
 		}
 
 	g_autofree gchar *rc_path = g_build_filename(get_rc_dir(), RC_FILE_NAME, NULL);
-	success = isfile(rc_path) && load_config_from_file(rc_path, TRUE, load_layouts);
+	success = isfile(rc_path) && load_config_from_file(rc_path, TRUE, load_layouts, single_window);
 	DEBUG_LOG(DebugCategory::CONFIG, success ? 2 : 1, "Loading options from %s … %s", rc_path, success ? "done" : "failed"); // NOTRANSLATE: Diagnostic message.
 	return success;
 }

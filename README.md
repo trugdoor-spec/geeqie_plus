@@ -47,6 +47,14 @@ the random sort order, a slideshow shuffles a whole photo collection.
 Folders with thousands of photos open much faster. On Windows, the window has a
 normal title bar, so it can be dragged to the edges of the screen to snap it.
 
+### Several copies at once
+
+On Windows, opening Geeqie again starts a separate copy, for example with
+Shift+click on its taskbar icon. Each copy can be closed on its own. Photos
+opened from Explorer appear in the first copy. All copies use the same settings and
+marks, and the last one to close saves its own. Turn this off in
+**Preferences > Windows > Start a separate copy each time Geeqie is opened**.
+
 ### Dragging photos into other Windows programs
 
 Drag photos from the file list into web pages such as ComfyUI, or into other

@@ -83,6 +83,9 @@
 #include "portable.h"
 #include "shortcut-upgrade.h"
 #include "signal-handler.h"
+#ifdef _WIN32
+#  include "taskbar.h"
+#endif
 #include "third-party/whereami.h"
 #include "thumb-standard.h"
 #include "thumb.h"
@@ -299,6 +302,7 @@ void quit_activated_cb(GSimpleAction *, GVariant *, gpointer app)
 #define RC_MARKS_NAME "marks"
 
 bool portable = false;
+bool separate_copy = false; /**< Another copy is running, and commands are sent to that one. */
 
 void setup_env_path()
 {
@@ -910,7 +914,7 @@ void startup_cb(GtkApplication *app, gpointer)
 
 	/* restore session from the config file */
 
-	if (!load_options(options, !startup_no_restore))
+	if (!load_options(options, !startup_no_restore, separate_copy))
 		{
 		/* load_options calls these functions after it parses global options, we have to call it here if it fails */
 		filter_add_defaults();
@@ -970,6 +974,19 @@ void startup_cache_maintenance_cb(GtkApplication *app, gpointer)
 	startup_common(app, nullptr);
 
 	g_application_hold(G_APPLICATION(app));
+}
+
+bool application_is_running(const gchar *application_id)
+{
+	g_autoptr(GDBusConnection) connection = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+	if (!connection) return false;
+
+	g_autoptr(GVariant) reply = g_dbus_connection_call_sync(connection, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", // NOTRANSLATE: D-Bus names.
+	                                                        "NameHasOwner", g_variant_new("(s)", application_id), G_VARIANT_TYPE("(b)"), // NOTRANSLATE: D-Bus names.
+	                                                        G_DBUS_CALL_FLAGS_NONE, 5000, nullptr, nullptr);
+	gboolean running = FALSE;
+	if (reply) g_variant_get(reply, "(b)", &running);
+	return running;
 }
 
 } // namespace
@@ -1032,6 +1049,10 @@ gint main(gint argc, gchar *argv[])
 	// A portable installation can run at the same time as an installed one.
 	const gchar *application_id = portable ? "org.geeqie.GeeqiePortable" : "org.geeqie.Geeqie"; // NOTRANSLATE: Application identifier.
 
+#ifdef _WIN32
+	taskbar_init(application_id, prefix);
+#endif
+
 	const gchar *gq_cache_maintenance = g_getenv("GQ_CACHE_MAINTENANCE");
 	if (gq_cache_maintenance && tolower(gq_cache_maintenance[0]) == 'y')
 		{
@@ -1066,7 +1087,9 @@ Version: Geeqie "), VERSION, nullptr);
 		}
 
 	const gchar *gq_new_instance = g_getenv("GQ_NEW_INSTANCE");
-	if (gq_new_instance && tolower(gq_new_instance[0]) == 'y')
+	// Files and commands are for the running copy. The first copy must be available to them.
+	separate_copy = argc == 1 && options_read_separate_copies() && application_is_running(application_id);
+	if (separate_copy || (gq_new_instance && tolower(gq_new_instance[0]) == 'y'))
 		{
 		app = gtk_application_new(application_id, static_cast<GApplicationFlags>(G_APPLICATION_HANDLES_COMMAND_LINE | G_APPLICATION_NON_UNIQUE | G_APPLICATION_SEND_ENVIRONMENT));
 		}

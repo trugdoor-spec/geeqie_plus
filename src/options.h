@@ -161,6 +161,7 @@ struct ConfOptions
 	RectangleDrawAspectRatio rectangle_draw_aspect_ratio;
 	gboolean rectangle_draw_portrait;
 
+	gboolean separate_copies; /**< Starting the application again does not use the running copy. */
 	gboolean save_window_positions;
 	gboolean save_window_workspace;
 	gboolean save_window_monitor;
@@ -475,7 +476,10 @@ ConfOptions *conf_options_new();
 void setup_default_options(ConfOptions *options);
 gboolean save_options(ConfOptions *options);
 gchar *default_shell_path();
-gboolean load_options(ConfOptions *options, bool load_layouts = true);
+/** @param single_window Restore only the first window of the last session */
+gboolean load_options(ConfOptions *options, bool load_layouts = true, bool single_window = false);
+/** @brief Read the setting before the application starts, when no options are loaded yet */
+bool options_read_separate_copies();
 void set_default_image_overlay_template_string(ConfOptions *options);
 /** Resolve a completed image click without delaying navigation for double-click detection. */
 ImageClickAction image_click_get_action(const ConfOptions *settings, bool standalone, guint press_count);

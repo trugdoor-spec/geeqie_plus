@@ -51,7 +51,8 @@ mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
   <section id="IndependentInstances">
     <title>Independent Instances</title>
     <para>Normally, launching Geeqie again sends the command to the running application instance. Opening another window does not create an independent instance. <keycombo><keycap>Ctrl</keycap><keycap>Q</keycap></keycombo> quits that instance and closes all its windows; <keycombo><keycap>Ctrl</keycap><keycap>W</keycap></keycombo> closes only the current window, quitting the instance if it is the last main window.</para>
-    <para>To start an independent application instance, use:</para>
+    <para>If <guilabel>Start a separate copy each time Geeqie is opened</guilabel> is enabled in <link linkend="GuideOptionsWindow">Window Options</link>, launching Geeqie without files or options starts an independent instance, which opens one window. This is the default on Windows. Files and options are still sent to the first instance.</para>
+    <para>To start an independent application instance in any case, use:</para>
     <programlisting>GQ_NEW_INSTANCE=y geeqie /path/to/folder</programlisting>
     <para>Quitting this instance does not close windows belonging to another instance. By default, independent instances share configuration and state files. Each instance saves configuration on exit, so the last one to exit can overwrite settings saved by another instance.</para>
     <para>To keep a separate persistent configuration, set a different configuration root:</para>

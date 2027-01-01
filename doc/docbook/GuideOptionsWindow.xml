@@ -7,6 +7,14 @@
     <variablelist>
       <varlistentry>
         <term>
+          <guilabel>Start a separate copy each time Geeqie is opened</guilabel>
+        </term>
+        <listitem>
+          <para>Starts an independent instance instead of showing the one that is already running. See <link linkend="IndependentInstances">Independent Instances</link>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>
           <guilabel>Restore previous windows and layout</guilabel>
         </term>
         <listitem>

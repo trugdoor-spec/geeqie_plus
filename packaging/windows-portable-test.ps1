@@ -36,6 +36,20 @@ function Test-Run([string]$folder, [switch]$IncludeSubfolders) {
         $bitmap.Save($Screenshot)
     }
     if ($window.HasExited) { throw 'Geeqie stopped unexpectedly' }
+    # Opening Geeqie again starts a separate copy, which can be closed on its own.
+    Start-Process (Join-Path $folder 'Geeqie.exe')
+    $second = $null
+    foreach ($i in 1..60) {
+        Start-Sleep 1
+        $second = Get-Process geeqie -ErrorAction SilentlyContinue |
+                  Where-Object { $_.Path -like "$folder\bin\*" -and $_.Id -ne $window.Id -and $_.MainWindowHandle -ne 0 }
+        if ($second) { break }
+    }
+    if (!$second) { throw 'No separate copy was started' }
+    Start-Sleep 3
+    [void]$second.CloseMainWindow()
+    if (!$second.WaitForExit(30000)) { throw 'The separate copy did not close' }
+    if ($window.HasExited) { throw 'Closing the separate copy stopped the first one' }
     & (Join-Path $folder 'bin\geeqie.exe') --quit
     if (!$window.WaitForExit(30000)) { throw 'Geeqie did not quit' }
     # The D-Bus helper exits shortly after its last client. Nothing may keep a USB drive in use.

@@ -12,7 +12,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DefaultDirName={localappdata}\Programs\Geeqie
 DisableProgramGroupPage=yes
-UninstallDisplayIcon={app}\bin\geeqie.exe
+UninstallDisplayIcon={app}\Geeqie.exe
 OutputBaseFilename=geeqie-windows-x86_64-setup
 Compression=lzma2/fast
 SolidCompression=yes
@@ -25,5 +25,5 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
-Name: "{userprograms}\Geeqie"; Filename: "{app}\bin\geeqie.exe"; WorkingDir: "{userdocs}"
-Name: "{userdesktop}\Geeqie"; Filename: "{app}\bin\geeqie.exe"; WorkingDir: "{userdocs}"; Tasks: desktopicon
+Name: "{userprograms}\Geeqie"; Filename: "{app}\Geeqie.exe"; WorkingDir: "{userdocs}"
+Name: "{userdesktop}\Geeqie"; Filename: "{app}\Geeqie.exe"; WorkingDir: "{userdocs}"; Tasks: desktopicon

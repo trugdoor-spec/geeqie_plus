@@ -374,7 +374,7 @@ if conf_data.get('HAVE_WEBP', 0) == 1
 endif
 
 if host_machine.system() == 'windows'
-    main_sources += files('dnd-win32.cc', 'signal-handler-win32.cc', 'win32-compat.h')
+    main_sources += files('dnd-win32.cc', 'signal-handler-win32.cc', 'taskbar-win32.cc', 'taskbar.h', 'win32-compat.h')
 endif
 
 code_sources += main_sources
