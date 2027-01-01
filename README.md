@@ -77,6 +77,7 @@ Geeqie.
 * Closing a window during its slideshow or an animated image no longer crashes Geeqie.
 * On Windows, the folder tree shows all drives instead of only one.
 * The folder tree scrolls to the current folder when Geeqie starts.
+* Memory use no longer grows with every photo shown. Each one left a copy of its whole file in memory.
 
 The changes are on the
 [feature/random-sort](https://github.com/trugdoor-spec/geeqie_plus/commits/feature/random-sort)

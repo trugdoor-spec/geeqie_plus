@@ -10,6 +10,10 @@
 #include <glib.h>
 #include <glib/gstdio.h>
 
+#ifdef __GLIBC__
+#  include <malloc.h>
+#endif
+
 #include <config.h>
 
 #include "filedata.h"
@@ -95,6 +99,55 @@ TEST_P(ImageLoaderSource, TruncationDoesNotInvalidatePreparedInput)
 #  define TIFF_ARG
 #endif
 INSTANTIATE_TEST_SUITE_P(Formats, ImageLoaderSource, testing::Values("png" JPEG_ARG TIFF_ARG));
+
+#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 33)
+TEST(ImageLoader, ReleasesEncodedDataWithLoader)
+{
+	if (!options) options = conf_options_new();
+	constexpr gsize file_size = 8 * 1024 * 1024;
+	constexpr gint loads = 12;
+
+	g_autoptr(GdkPixbuf) source = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 16, 16);
+	gdk_pixbuf_fill(source, 0x204060ff);
+	g_autofree gchar *encoded = nullptr;
+	gsize length = 0;
+	ASSERT_TRUE(gdk_pixbuf_save_to_buffer(source, &encoded, &length, "png", nullptr, nullptr));
+	encoded = static_cast<gchar *>(g_realloc(encoded, file_size));
+	memset(encoded + length, 0, file_size - length);
+
+	g_autofree gchar *directory = g_dir_make_tmp("geeqie-loader-memory-XXXXXX", nullptr);
+	ASSERT_NE(directory, nullptr);
+	g_autofree gchar *path = g_build_filename(directory, "large.png", nullptr);
+	ASSERT_TRUE(g_file_set_contents(path, encoded, file_size, nullptr));
+	auto fd = FileData::new_simple(path);
+
+	const auto used = []()
+		{
+		const struct mallinfo2 info = mallinfo2();
+		return info.uordblks + info.hblkhd;
+		};
+	const auto load = [&fd]()
+		{
+		g_autoptr(ImageLoader) loader = image_loader_new(fd);
+		ASSERT_TRUE(image_loader_start(loader));
+		const gint64 deadline = g_get_monotonic_time() + (10 * G_TIME_SPAN_SECOND);
+		while (!image_loader_get_is_done(loader) && g_get_monotonic_time() < deadline)
+			{
+			while (g_main_context_iteration(nullptr, FALSE)) {}
+			g_usleep(1000);
+			}
+		ASSERT_TRUE(image_loader_get_is_done(loader));
+		};
+
+	load();
+	const size_t before = used();
+	for (gint i = 0; i < loads; i++) load();
+	EXPECT_LT(used(), before + (2 * file_size));
+
+	g_remove(path);
+	g_rmdir(directory);
+}
+#endif
 
 TEST(ImageLoader, EmptySourceReportsReadFailure)
 {

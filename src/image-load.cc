@@ -982,7 +982,8 @@ static void image_loader_stop_source(ImageLoader *il)
 {
 	if (!il) return;
 
-	il->input_buffer.clear();
+	// GObject does not run C++ destructors, and clear() would keep the memory.
+	std::vector<guchar>().swap(il->input_buffer);
 }
 
 static void image_loader_stop(ImageLoader *il)
