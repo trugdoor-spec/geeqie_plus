@@ -3265,11 +3265,34 @@ void layout_close(LayoutWindow *lw)
 		}
 }
 
+/** Let a widget and all widgets in it keep the data of their window until they are finalized. */
+static void layout_keep_data(GtkWidget *widget, const std::shared_ptr<LayoutWindow> &data)
+{
+	if (!widget) return;
+
+	g_object_set_data_full(G_OBJECT(widget), "layout-data", new std::shared_ptr<LayoutWindow>(data), [](gpointer data)
+		{
+		delete static_cast<std::shared_ptr<LayoutWindow> *>(data);
+		});
+	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child))
+		{
+		layout_keep_data(child, data);
+		}
+}
+
 void layout_free(LayoutWindow *lw)
 {
 	gint i;
 	if (!lw) return;
 	g_clear_handle_id(&lw->views_idle_id, g_source_remove);
+
+	// GTK can keep parts of a window after the window is destroyed, for example while an event for them is
+	// pending. Their signal handlers must still find valid data then.
+	const std::shared_ptr<LayoutWindow> data(lw, [](LayoutWindow *lw) { g_free(lw); });
+	for (GtkWidget *widget : {lw->window, lw->tools, lw->utility_box, lw->bar, lw->bar_sort})
+		{
+		layout_keep_data(widget, data);
+		}
 
 	// Their timers must not outlive the window. This needs a window that is still listed.
 	if (layout_valid(&lw))
@@ -3281,6 +3304,15 @@ void layout_free(LayoutWindow *lw)
 
 	vd_pop_menu_close(lw->vd);
 	vf_pop_menu_close(lw->vf);
+
+	// For the same reason nothing may continue to work for this window.
+	if (lw->vd) vd_stop(lw->vd);
+	if (lw->vf) vf_stop(lw->vf);
+	for (ImageWindow *imd : lw->split_images)
+		{
+		if (imd) image_disconnect_funcs(imd);
+		}
+	if (lw->image) image_disconnect_funcs(lw->image);
 
 	layout_window_list.erase(std::remove(layout_window_list.begin(), layout_window_list.end(), lw),
 	                         layout_window_list.end());
@@ -3323,7 +3355,7 @@ void layout_free(LayoutWindow *lw)
 		}
 
 	free_layout_options_content(lw->options);
-	g_free(lw);
+	*lw = {};
 }
 
 static gboolean layout_delete_cb(GtkWidget *, gpointer data)

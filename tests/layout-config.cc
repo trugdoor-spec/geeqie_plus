@@ -70,6 +70,7 @@
 #include "ui-utildlg.h"
 #include "view-dir.h"
 #include "view-file.h"
+#include "view-file/view-file-subfolders.h"
 #include "window-fullscreen.h"
 #include "window-position.h"
 
@@ -5744,6 +5745,47 @@ TEST_F(PartialLayoutConfig, NewDefaultWindowInheritsTheDisplayedFolder)
 	EXPECT_STREQ(layout_get_path(other), destination);
 	layout_free(other);
 	g_rmdir(destination);
+	expect_preserved();
+}
+
+TEST_F(PartialLayoutConfig, PartsOfAClosedWindowCanBeReleasedLater)
+{
+	auto *other = layout_new_from_default();
+	ASSERT_NE(other, nullptr);
+	layout_include_subfolders_set(other, TRUE);
+	ASSERT_TRUE(layout_set_path(other, directory));
+	ASSERT_TRUE(wait_layout([&]() { return !vf_subfolders_reading(other->vf); }));
+
+	// An event for a widget can keep it until after its window is gone.
+	std::vector<GtkWidget *> parts;
+	const std::function<void(GtkWidget *)> keep = [&](GtkWidget *widget)
+		{
+		parts.push_back(GTK_WIDGET(g_object_ref(widget)));
+		for (auto *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) keep(child);
+		};
+	keep(other->window);
+	ASSERT_GT(parts.size(), 10U);
+
+	layout_free(other);
+	const auto run = []()
+		{
+		const auto deadline = g_get_monotonic_time() + (300 * G_TIME_SPAN_MILLISECOND);
+		while (g_get_monotonic_time() < deadline)
+			{
+			while (g_main_context_iteration(nullptr, FALSE)) {}
+			g_usleep(1000);
+			}
+		};
+	// The remaining parts must not react to changes of files.
+	g_autofree gchar *path = g_build_filename(directory, "late.png", nullptr);
+	ASSERT_TRUE(g_file_set_contents(path, "x", 1, nullptr));
+	auto *dir_fd = file_data_new_dir(directory);
+	file_data_send_notification(dir_fd, NOTIFY_REREAD);
+	run();
+	for (GtkWidget *part : parts) g_object_unref(part);
+	run();
+	file_data_unref(dir_fd);
+	g_remove(path);
 	expect_preserved();
 }
 

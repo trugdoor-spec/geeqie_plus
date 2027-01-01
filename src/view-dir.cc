@@ -269,6 +269,13 @@ void vd_pop_menu_close(ViewDir *vd)
 	if (gtk_widget_get_parent(popup)) gtk_widget_unparent(popup);
 }
 
+void vd_stop(ViewDir *vd)
+{
+	vd_new_folder_cancel(vd);
+	file_data_unregister_notify_func(vd_notify_cb, vd);
+	vd->select_func = nullptr;
+}
+
 static void vd_destroy_cb(GtkWidget *widget, gpointer data)
 {
 	auto vd = static_cast<ViewDir *>(data);

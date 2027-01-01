@@ -1591,6 +1591,18 @@ void image_attach_window(ImageWindow *imd, GtkWidget *window,
 	image_update_title(imd);
 }
 
+void image_disconnect_funcs(ImageWindow *imd)
+{
+	imd->func_file_changed = nullptr;
+	imd->func_update = nullptr;
+	imd->func_complete = nullptr;
+	imd->func_state = nullptr;
+	imd->func_button = nullptr;
+	imd->func_drag = nullptr;
+	imd->func_scroll = nullptr;
+	imd->func_focus_in = nullptr;
+}
+
 void image_set_update_func(ImageWindow *imd,
 			   void (*func)(ImageWindow *imd, gpointer data),
 			   gpointer data)

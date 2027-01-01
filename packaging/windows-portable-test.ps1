@@ -76,8 +76,16 @@ function Test-Run([string]$folder, [switch]$IncludeSubfolders, [switch]$Separate
         $copies = @(Get-Process geeqie | Where-Object { $_.Path -like "$folder\bin\*" }).Count
         if ($windows.Count -ne 2 -or $copies -ne 1) { throw "Opening Geeqie again led to $($windows.Count) windows of $copies copies" }
         [void][Native.Window]::PostMessage($windows[0], 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
-        Start-Sleep 4
-        if ($window.HasExited -or @([Native.Window]::Visible($window.Id)).Count -ne 1) { throw 'Closing one window did not leave the other one' }
+        foreach ($i in 1..60) {
+            Start-Sleep -Milliseconds 500
+            if ($window.HasExited) { throw "Closing one window stopped Geeqie, exit code 0x$('{0:X}' -f $window.ExitCode)" }
+            $left = @([Native.Window]::Visible($window.Id)).Count
+            if ($left -eq 1) { break }
+        }
+        if ($left -ne 1) { throw "Closing one window left $left windows" }
+        Write-Output "Closing one window took $($i / 2) s"
+        Start-Sleep 2
+        if ($window.HasExited) { throw 'Geeqie stopped after closing one window' }
     }
     & (Join-Path $folder 'bin\geeqie.exe') --quit
     if (!$window.WaitForExit(30000)) { throw 'Geeqie did not quit' }

@@ -147,6 +147,8 @@ void vf_send_update(ViewFile *vf);
 
 ViewFile *vf_new(FileViewType type, FileData *dir_fd);
 
+/** Stop all work in the background, when the window of the list closes. */
+void vf_stop(ViewFile *vf);
 void vf_set_status_func(ViewFile *vf, void (*func)(ViewFile *vf, gpointer data), gpointer data);
 void vf_set_thumb_status_func(ViewFile *vf, void (*func)(ViewFile *vf, FileViewProgressKind kind, gdouble val, const gchar *text, gpointer data), gpointer data);
 

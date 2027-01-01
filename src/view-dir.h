@@ -99,6 +99,8 @@ gchar *vd_display_name(FileData *fd);
 gboolean vd_read_directories(FileData *dir_fd, GList **list);
 
 ViewDir *vd_new(LayoutWindow *lw);
+/** Stop all work in the background, when the window of the folders closes. */
+void vd_stop(ViewDir *vd);
 
 void vd_set_select_func(ViewDir *vdl, void (*func)(ViewDir *vdl, FileData *fd, gpointer data), gpointer data);
 

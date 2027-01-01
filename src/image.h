@@ -197,6 +197,8 @@ gboolean image_transition_active(ImageWindow *imd);
 /* additional setup */
 void image_attach_window(ImageWindow *imd, GtkWidget *window,
 			 const gchar *title, const gchar *title_right, gboolean show_zoom);
+/** Remove all functions set below, when the window they belong to closes. */
+void image_disconnect_funcs(ImageWindow *imd);
 void image_set_update_func(ImageWindow *imd,
 			   void (*func)(ImageWindow *imd, gpointer data),
 			   gpointer data);

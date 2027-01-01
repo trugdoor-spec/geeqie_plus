@@ -2092,6 +2092,19 @@ gboolean vf_set_fd(ViewFile *vf, FileData *dir_fd)
 	return ret;
 }
 
+void vf_stop(ViewFile *vf)
+{
+	vf_subfolders_set(vf, FALSE);
+	file_data_unregister_notify_func(vf_notify_cb, vf);
+	vf_refresh_idle_cancel(vf);
+	vf_marks_load_cancel(vf);
+	vf_thumb_stop(vf);
+	vf_star_stop(vf);
+	g_clear_handle_id(&vf->read_metadata_in_idle_id, g_source_remove);
+	vf->func_status = nullptr;
+	vf->func_thumb_status = nullptr;
+}
+
 static void vf_destroy_cb(GtkWidget *, gpointer data)
 {
 	auto vf = static_cast<ViewFile *>(data);
