@@ -3270,6 +3270,15 @@ void layout_free(LayoutWindow *lw)
 	gint i;
 	if (!lw) return;
 	g_clear_handle_id(&lw->views_idle_id, g_source_remove);
+
+	// Their timers must not outlive the window. This needs a window that is still listed.
+	if (layout_valid(&lw))
+		{
+		if (lw->slideshow) layout_image_slideshow_stop(lw);
+		layout_image_full_screen_stop(lw);
+		layout_image_animate_stop(lw);
+		}
+
 	vd_pop_menu_close(lw->vd);
 	vf_pop_menu_close(lw->vf);
 

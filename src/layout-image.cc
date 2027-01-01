@@ -406,21 +406,23 @@ static gboolean show_next_frame(gpointer data)
 G_GNUC_END_IGNORE_DEPRECATIONS
 #endif
 
+void layout_image_animate_stop(LayoutWindow *lw)
+{
+	if (!lw->animation) return;
+
+	// The pending timer or reader frees the data.
+	lw->animation->valid = FALSE;
+	if (lw->animation->cancellable) g_cancellable_cancel(lw->animation->cancellable);
+	lw->animation = nullptr;
+}
+
 static gboolean layout_image_animate_check(LayoutWindow *lw)
 {
 	if (!layout_valid(&lw)) return FALSE;
 
 	if(!lw->options.animate || lw->image->image_fd == nullptr || lw->image->image_fd->extension == nullptr || (g_ascii_strcasecmp(lw->image->image_fd->extension,".GIF")!=0 && g_ascii_strcasecmp(lw->image->image_fd->extension,".WEBP")!=0))
 		{
-		if(lw->animation)
-			{
-			lw->animation->valid = FALSE;
-			if (lw->animation->cancellable)
-				{
-				g_cancellable_cancel(lw->animation->cancellable);
-				}
-			lw->animation = nullptr;
-			}
+		layout_image_animate_stop(lw);
 		return FALSE;
 		}
 

@@ -862,6 +862,32 @@ TEST_F(SlideshowTransitions, SpeedKeysWorkWithImageFocusAndFullscreen)
 		}
 }
 
+TEST_F(SlideshowTransitions, ClosingWindowStopsItsSlideshow)
+{
+	ASSERT_NO_FATAL_FAILURE(start_show());
+	delete ss;
+	GList *files = nullptr;
+	for (const gchar *name : {"0.png", "1.png"})
+		{
+		g_autofree gchar *path = g_build_filename(directory, name, nullptr);
+		files = g_list_append(files, file_data_new_group(path));
+		}
+	for (const bool fullscreen : {false, true})
+		{
+		auto *other = layout_new_from_default();
+		ASSERT_NE(other, nullptr);
+		layout_image_slideshow_start_from_list(other, filelist_copy(files), nullptr);
+		ASSERT_NE(other->slideshow, nullptr);
+		if (fullscreen) layout_image_full_screen_start(other);
+
+		const guint timer = other->slideshow->timeout_id;
+		ASSERT_NE(g_main_context_find_source_by_id(nullptr, timer), nullptr);
+		layout_free(other);
+		EXPECT_EQ(g_main_context_find_source_by_id(nullptr, timer), nullptr);
+		}
+	file_data_list_free(files);
+}
+
 TEST_F(SlideshowTransitions, RecursiveRepeatRescansBeforeStartingNextCycle)
 {
 	ASSERT_NO_FATAL_FAILURE(start_show(true));
