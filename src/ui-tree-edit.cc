@@ -61,6 +61,15 @@ struct AutoScrollData
 #ifndef SHOW_ALL_DEPRECATED_WARNINGS
 G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 #endif
+static void tree_edit_free(gpointer data, GObject *)
+{
+	auto *ted = static_cast<TreeEditData *>(data);
+
+	g_free(ted->old_name);
+	gtk_tree_path_free(ted->path);
+	g_free(ted);
+}
+
 static gboolean tree_edit_close_idle_cb(gpointer data)
 {
 	auto *ted = static_cast<TreeEditData *>(data);
@@ -75,10 +84,7 @@ static gboolean tree_edit_close_idle_cb(gpointer data)
 		gtk_window_destroy(GTK_WINDOW(ted->window));
 		}
 
-	g_free(ted->old_name);
-	gtk_tree_path_free(ted->path);
-
-	g_free(ted);
+	// The entry can still lose the focus later, so it frees the data when it is gone.
 	return G_SOURCE_REMOVE;
 }
 #ifndef SHOW_ALL_DEPRECATED_WARNINGS
@@ -259,6 +265,7 @@ gboolean tree_edit_by_path(GtkTreeView *tree, GtkTreePath *tpath, gint column, c
 	/* create the window */
 
 	ted->entry = gtk_entry_new();
+	g_object_weak_ref(G_OBJECT(ted->entry), tree_edit_free, ted);
 	entry_set_text(GTK_ENTRY(ted->entry), ted->old_name);
 	gtk_editable_select_region(GTK_EDITABLE(ted->entry), 0, strlen(ted->old_name));
 
