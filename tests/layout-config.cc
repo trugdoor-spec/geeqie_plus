@@ -70,6 +70,7 @@
 #include "ui-utildlg.h"
 #include "view-dir.h"
 #include "view-file.h"
+#include "view-file/view-file-list.h"
 #include "view-file/view-file-subfolders.h"
 #include "window-fullscreen.h"
 #include "window-position.h"
@@ -5787,6 +5788,119 @@ TEST_F(PartialLayoutConfig, PartsOfAClosedWindowCanBeReleasedLater)
 	file_data_unref(dir_fd);
 	g_remove(path);
 	expect_preserved();
+}
+
+TEST_F(PartialLayoutConfig, PositionsStayCorrectInLongLists)
+{
+	g_autofree gchar *folder = g_build_filename(directory, "many", nullptr);
+	g_autoptr(GdkPixbuf) pixbuf = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 8, 8);
+	gdk_pixbuf_fill(pixbuf, 0x336699ff);
+	g_autofree gchar *image = nullptr;
+	gsize image_size = 0;
+	ASSERT_TRUE(gdk_pixbuf_save_to_buffer(pixbuf, &image, &image_size, "png", nullptr, nullptr));
+	constexpr int files = 3000;
+	for (int i = 0; i < files; i++)
+		{
+		g_autofree gchar *subfolder = g_strdup_printf("%s/%d", folder, i / 100);
+		ASSERT_EQ(g_mkdir_with_parents(subfolder, 0700), 0);
+		g_autofree gchar *path = g_strdup_printf("%s/%d.png", subfolder, i);
+		ASSERT_TRUE(g_file_set_contents_full(path, image, image_size, G_FILE_SET_CONTENTS_NONE, 0600, nullptr));
+		}
+
+	layout_views_set(layout, DIRVIEW_LIST, FILEVIEW_LIST);
+	layout_thumb_set(layout, FALSE);
+	layout_include_subfolders_set(layout, TRUE);
+	layout_sort_set_files(layout, {SORT_RANDOM, TRUE, FALSE});
+	gtk_window_present(GTK_WINDOW(layout->window));
+	ASSERT_TRUE(wait_layout([this]() { return gtk_widget_get_mapped(layout->vf->listview); }));
+	ASSERT_TRUE(layout_set_path(layout, folder));
+	const auto has_files = [this](guint count)
+		{
+		return wait_layout([this, count]() { return !vf_subfolders_reading(layout->vf) && layout_list_count(layout) == count; });
+		};
+	ASSERT_TRUE(has_files(files));
+
+	const auto check = [this]()
+		{
+		ViewFile *vf = layout->vf;
+		auto *model = gtk_tree_view_get_model(GTK_TREE_VIEW(vf->listview));
+		gint position = 0;
+		gint64 expected_bytes = 0;
+		for (GList *work = vf->list; work; work = work->next, position++)
+			{
+			auto *fd = static_cast<FileData *>(work->data);
+			expected_bytes += fd->size;
+			ASSERT_EQ(layout_list_get_index(layout, fd), position);
+			ASSERT_EQ(layout_list_get_fd(layout, position), fd);
+			GtkTreeIter iter;
+			ASSERT_TRUE(gtk_tree_model_iter_nth_child(model, &iter, nullptr, position));
+			FileData *row = nullptr;
+			gtk_tree_model_get(model, &iter, 0, &row, -1);
+			ASSERT_EQ(row, fd);
+			}
+		gint64 bytes = 0;
+		EXPECT_EQ(layout_list_count(layout, &bytes), static_cast<guint>(position));
+		EXPECT_EQ(bytes, expected_bytes);
+		EXPECT_EQ(layout_list_get_fd(layout, position), nullptr);
+		EXPECT_EQ(layout_list_get_fd(layout, -1), nullptr);
+		};
+	const auto expect_shown = [this](FileData *fd)
+		{
+		EXPECT_TRUE(wait_layout([this, fd]()
+			{
+			return layout_image_get_fd(layout) == fd && layout_selection_count(layout) == 1 && vflist_is_selected(layout->vf, fd);
+			}));
+		gint64 bytes = 0;
+		EXPECT_EQ(layout_selection_count(layout, &bytes), 1U);
+		EXPECT_EQ(bytes, fd->size);
+		EXPECT_EQ(layout_selection_list_by_index(layout), std::vector<int>{layout_list_get_index(layout, fd)});
+		};
+	const auto browse = [&](int index)
+		{
+		layout_image_set_index(layout, index);
+		expect_shown(layout_list_get_fd(layout, index));
+		layout_image_next(layout);
+		expect_shown(layout_list_get_fd(layout, index + 1));
+
+		auto *view = GTK_TREE_VIEW(layout->vf->listview);
+		g_autoptr(GtkTreePath) path = gtk_tree_path_new_from_indices(index + 20, -1);
+		gtk_tree_view_set_cursor(view, path, nullptr, FALSE);
+		expect_shown(layout_list_get_fd(layout, index + 20));
+
+		// Adding a row to the selection must be noticed, too.
+		g_autoptr(GtkTreePath) other = gtk_tree_path_new_from_indices(index + 10, -1);
+		gtk_tree_selection_select_path(gtk_tree_view_get_selection(view), other);
+		EXPECT_EQ(layout_selection_list_by_index(layout), (std::vector<int>{index + 10, index + 20}));
+		gtk_tree_selection_unselect_path(gtk_tree_view_get_selection(view), other);
+		EXPECT_EQ(layout_selection_list_by_index(layout), std::vector<int>{index + 20});
+		wait_layout([this]() { return layout->vf != nullptr; });
+		};
+	ASSERT_NO_FATAL_FAILURE(check());
+	browse(files / 2);
+
+	layout_sort_set_files(layout, {SORT_RANDOM, FALSE, FALSE});
+	ASSERT_NO_FATAL_FAILURE(check());
+	browse(files / 3);
+
+	// Remove a file before the selected one.
+	g_autofree gchar *gone = g_strdup(layout_list_get_fd(layout, 5)->path);
+	g_autofree gchar *gone_folder = g_path_get_dirname(gone);
+	ASSERT_EQ(g_remove(gone), 0);
+	auto *dir_fd = file_data_new_dir(gone_folder);
+	file_data_send_notification(dir_fd, NOTIFY_REREAD);
+	file_data_unref(dir_fd);
+	ASSERT_TRUE(has_files(files - 1));
+	ASSERT_NO_FATAL_FAILURE(check());
+	EXPECT_EQ(layout_selection_list_by_index(layout), std::vector<int>{layout_list_get_index(layout, layout_image_get_fd(layout))});
+	browse(files / 4);
+
+	ASSERT_TRUE(layout_set_path(layout, gone_folder));
+	ASSERT_TRUE(has_files(99));
+	ASSERT_NO_FATAL_FAILURE(check());
+	browse(50);
+
+	ASSERT_TRUE(layout_set_path(layout, directory));
+	std::filesystem::remove_all(folder);
 }
 
 TEST_F(PartialLayoutConfig, NewWindowStillUsesDefaultLayoutOptions)

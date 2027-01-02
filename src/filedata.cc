@@ -21,6 +21,8 @@
 
 #include "filedata.h"
 
+#include "ui-fileops.h"
+
 gchar *text_from_size(gint64 size)
 {
 	return FileData::text_from_size(size);
@@ -55,6 +57,15 @@ FileData *file_data_new_dir(const gchar *path_utf8)
 	return FileData::new_dir(path_utf8).release();
 }
 
+
+gboolean file_data_is_link(FileData *fd)
+{
+	if (fd->link_state == FileLinkState::UNKNOWN)
+		{
+		fd->link_state = islink(fd->path) ? FileLinkState::YES : FileLinkState::NO;
+		}
+	return fd->link_state == FileLinkState::YES;
+}
 
 FileData *file_data_new_simple(const gchar *path_utf8)
 {

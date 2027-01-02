@@ -194,7 +194,7 @@ static void vficon_send_layout_select(ViewFile *vf, FileData *fd)
 		{
 		gint row;
 
-		row = g_list_index(vf->list, fd);
+		row = vf_list_position(vf, fd);
 		if (row > vficon_index_by_fd(vf, cur_fd) &&
 		    static_cast<guint>(row + 1) < vf_count(vf))
 			{
@@ -239,7 +239,7 @@ static gboolean vficon_find_position(ViewFile *vf, const FileData *fd, gint *row
 {
 	gint n;
 
-	n = g_list_index(vf->list, fd);
+	n = vf_list_position(vf, fd);
 
 	if (n < 0) return FALSE;
 
@@ -303,7 +303,7 @@ static void vficon_selection_set(ViewFile *vf, FileData *fd, SelectionType value
 	fd->selected = value;
 	if (iter) *iter = {};
 
-	const gint position = g_list_index(vf->list, fd);
+	const gint position = vf_list_position(vf, fd);
 	if (position >= 0 && static_cast<guint>(position) < g_list_model_get_n_items(G_LIST_MODEL(VFICON(vf)->store)))
 		{
 		auto *item = static_cast<ViewFileIconItem *>(g_list_model_get_item(G_LIST_MODEL(VFICON(vf)->store), position));
@@ -471,7 +471,7 @@ static void vficon_select_region_util(ViewFile *vf, FileData *start, FileData *e
 		{
 		GList *work;
 
-		if (g_list_index(vf->list, start) > g_list_index(vf->list, end))
+		if (vf_list_position(vf, start) > vf_list_position(vf, end))
 			{
 			std::swap(start, end);
 			}
@@ -1397,7 +1397,7 @@ void vficon_read_metadata_progress_count(const GList *list, gint &count, gint &d
 void vficon_set_thumb_fd(ViewFile *vf, FileData *fd)
 {
 	const gint indexed = vf_thumbnail_position(vf, fd);
-	const gint position = indexed >= 0 ? indexed : g_list_index(vf->list, fd);
+	const gint position = indexed >= 0 ? indexed : vf_list_position(vf, fd);
 	if (position < 0 || static_cast<guint>(position) >= g_list_model_get_n_items(G_LIST_MODEL(VFICON(vf)->store))) return;
 	auto *item = static_cast<ViewFileIconItem *>(g_list_model_get_item(G_LIST_MODEL(VFICON(vf)->store), position));
 	g_signal_emit(item, view_file_icon_item_signals[VIEW_FILE_ICON_ITEM_CHANGED], 0);
@@ -1452,7 +1452,7 @@ gint vficon_index_by_fd(const ViewFile *vf, const FileData *fd)
 {
 	if (!fd) return -1;
 
-	return g_list_index(vf->list, fd);
+	return vf_list_position(vf, fd);
 }
 
 /*
@@ -1507,6 +1507,7 @@ static gboolean vficon_refresh_real(ViewFile *vf, gboolean keep_position)
 
 	// Find the replacement in the displayed order before re-sorting changed FileDatas.
 	vf->list = vf_filelist_sort(vf, vf->list); /* the list might not be sorted if there were renames */
+	vf_list_changed(vf);
 
 	/* iterate old list and new list, looking for differences */
 	work = vf->list;
@@ -1583,6 +1584,7 @@ static gboolean vficon_refresh_real(ViewFile *vf, gboolean keep_position)
 		{
 		vf->list = g_list_concat(vf->list, g_list_reverse(new_fd_list));
 		}
+	vf_list_changed(vf);
 
 	VFICON(vf)->selection = g_list_reverse(VFICON(vf)->selection);
 
@@ -1696,7 +1698,7 @@ static void vficon_item_update(ViewFileIconItem *item, GtkWidget *child)
 
 	if (VFICON(vf)->show_text)
 		{
-		if (islink(fd->path))
+		if (file_data_is_link(fd))
 			{
 			name_sidecars = g_string_append(name_sidecars, GQ_LINK_STR);
 			}
@@ -1869,6 +1871,7 @@ gboolean vficon_set_fd(ViewFile *vf, FileData *dir_fd)
 
 	g_list_free(vf->list);
 	vf->list = nullptr;
+	vf_list_changed(vf);
 
 	/* NOTE: populate will clear the store for us */
 	ret = vficon_refresh_real(vf, FALSE);

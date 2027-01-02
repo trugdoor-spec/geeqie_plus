@@ -33,6 +33,9 @@ class FileData;
 struct ViewFileInfoList
 {
 	FileData *select_fd; /**< Owned reference for deferred image selection. */
+	std::vector<FileData *> *selected_files; /**< nullptr if unknown, see vflist_selected_files() */
+	gchar *layout_key; /**< see vflist_layout_key() */
+	gint row_height; /**< of the last vflist_update_layout() */
 	GtkTreeRowReference *selection_anchor;
 	gboolean range_selection;
 

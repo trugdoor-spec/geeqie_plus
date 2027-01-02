@@ -27,6 +27,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include <glib-object.h>
 #include <graphene.h>
@@ -44,11 +45,31 @@
 #include "view-dir.h"
 #include "win32-compat.h"
 
+/** Everything that is shown for a folder */
+struct FolderRow
+{
+	FileData *fd; /**< in ViewDirInfoList::list */
+	std::string icon_name;
+	const gchar *emblem_name;
+	std::string date;
+	std::string link;
+	bool has_link;
+	std::string name;
+
+	bool operator==(const FolderRow &other) const
+	{
+		return fd == other.fd && icon_name == other.icon_name && g_strcmp0(emblem_name, other.emblem_name) == 0 &&
+		       date == other.date && has_link == other.has_link && link == other.link && name == other.name;
+	}
+};
+
 struct ViewDirInfoList
 {
 	GList *list;
 	GtkWidget *box;
 	GtkWidget *rows; /**< the only child of box, except for menus */
+	std::vector<FolderRow> *folders; /**< the contents of rows */
+	guint generation; /**< changes whenever rows is replaced */
 	GHashTable *labels;
 	GHashTable *buttons;
 	FileData *selected_fd;
@@ -145,13 +166,6 @@ void vdlist_scroll_to_fd(ViewDir *vd, FileData *fd, gfloat)
 
 static gboolean vdlist_populate(ViewDir *vd, gboolean clear)
 {
-	if (VDLIST(vd)->scroll_id)
-		{
-		gtk_widget_remove_tick_callback(vd->view, VDLIST(vd)->scroll_id);
-		VDLIST(vd)->scroll_id = 0;
-		}
-
-	(void)clear;
 	GList *work;
 	GList *old_list;
 	gboolean ret;
@@ -179,22 +193,14 @@ static gboolean vdlist_populate(ViewDir *vd, gboolean clear)
 		VDLIST(vd)->list = g_list_prepend(VDLIST(vd)->list, fd);
 		}
 
-	// Add the new rows to the window all at once. GTK visits all rows again for each row that is added to
-	// or removed from a visible box.
-	if (VDLIST(vd)->rows) gtk_box_remove(GTK_BOX(VDLIST(vd)->box), VDLIST(vd)->rows);
-	GtkWidget *rows = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-
-	g_hash_table_remove_all(VDLIST(vd)->labels);
-	g_hash_table_remove_all(VDLIST(vd)->buttons);
-
-	work = VDLIST(vd)->list;
-	while (work)
+	std::vector<FolderRow> folders;
+	for (work = VDLIST(vd)->list; work; work = work->next)
 		{
+		auto *fd = static_cast<FileData *>(work->data);
+		const gboolean is_link = !vd_is_collection(fd) && islink(fd->path);
 		const gchar *icon_name;
 		const gchar *emblem_name = nullptr;
 		const gchar *date = "";
-
-		fd = static_cast<FileData *>(work->data);
 
 		if (vd_is_collection(fd))
 			{
@@ -202,7 +208,7 @@ static gboolean vdlist_populate(ViewDir *vd, gboolean clear)
 			}
 		else if (access_file(fd->path, R_OK | X_OK) && fd->name)
 			{
-			if (islink(fd->path))
+			if (is_link)
 				{
 				icon_name = GQ_ICON_DIRECTORY;
 				emblem_name = GQ_ICON_LINK;
@@ -234,13 +240,41 @@ static gboolean vdlist_populate(ViewDir *vd, gboolean clear)
 			}
 
 		g_autofree gchar *link = vd_is_collection(fd) ? g_strdup(fd->path) :
-		    islink(fd->path) ? realpath(fd->path, nullptr) : nullptr;
+		    is_link ? realpath(fd->path, nullptr) : nullptr;
 		g_autofree gchar *display_name = vd_display_name(fd);
+		folders.push_back({fd, icon_name, emblem_name, date, link ? link : "", link != nullptr, display_name});
+		}
+
+	// Folders are read again whenever something in them changes, which rarely affects this list.
+	if (!clear && VDLIST(vd)->rows && *VDLIST(vd)->folders == folders)
+		{
+		file_data_list_free(old_list);
+		return ret;
+		}
+	*VDLIST(vd)->folders = folders;
+
+	if (VDLIST(vd)->scroll_id)
+		{
+		gtk_widget_remove_tick_callback(vd->view, VDLIST(vd)->scroll_id);
+		VDLIST(vd)->scroll_id = 0;
+		}
+
+	// Add the new rows to the window all at once. GTK visits all rows again for each row that is added to
+	// or removed from a visible box.
+	if (VDLIST(vd)->rows) gtk_box_remove(GTK_BOX(VDLIST(vd)->box), VDLIST(vd)->rows);
+	GtkWidget *rows = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+
+	g_hash_table_remove_all(VDLIST(vd)->labels);
+	g_hash_table_remove_all(VDLIST(vd)->buttons);
+
+	for (const FolderRow &folder : folders)
+		{
+		fd = folder.fd;
 		GtkWidget *button = gtk_button_new();
 		GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-		GtkWidget *icon_widget = vdlist_icon_widget_new(icon_name, emblem_name, vd_is_collection(fd) ? vd->pf->collection : nullptr);
-		GtkWidget *name = gtk_label_new(display_name);
-		GtkWidget *date_label = gtk_label_new(date);
+		GtkWidget *icon_widget = vdlist_icon_widget_new(folder.icon_name.c_str(), folder.emblem_name, vd_is_collection(fd) ? vd->pf->collection : nullptr);
+		GtkWidget *name = gtk_label_new(folder.name.c_str());
+		GtkWidget *date_label = gtk_label_new(folder.date.c_str());
 
 		gtk_widget_set_hexpand(button, TRUE);
 		gtk_widget_add_css_class(button, "flat");
@@ -250,7 +284,7 @@ static gboolean vdlist_populate(ViewDir *vd, gboolean clear)
 		gtk_widget_set_can_target(name, FALSE);
 		gtk_label_set_xalign(GTK_LABEL(name), 0.0);
 		gtk_label_set_xalign(GTK_LABEL(date_label), 0.0);
-		gtk_widget_set_tooltip_text(button, link);
+		gtk_widget_set_tooltip_text(button, folder.has_link ? folder.link.c_str() : nullptr);
 
 		gtk_box_append(GTK_BOX(row), icon_widget);
 		gtk_box_append(GTK_BOX(row), name);
@@ -267,9 +301,9 @@ static gboolean vdlist_populate(ViewDir *vd, gboolean clear)
 		g_hash_table_insert(VDLIST(vd)->labels, fd, name);
 
 		gtk_box_append(GTK_BOX(rows), button);
-		work = work->next;
 		}
 	VDLIST(vd)->rows = rows;
+	VDLIST(vd)->generation++;
 	gtk_box_prepend(GTK_BOX(VDLIST(vd)->box), rows);
 
 	vd->click_fd = nullptr;
@@ -350,7 +384,9 @@ void vdlist_refresh(ViewDir *vd)
 	auto *selected_button = static_cast<GtkWidget *>(g_hash_table_lookup(VDLIST(vd)->buttons, VDLIST(vd)->selected_fd));
 	const gboolean restore_focus = selected_button && gtk_widget_has_focus(selected_button);
 	const gboolean scroll_pending = VDLIST(vd)->scroll_id != 0;
+	const guint generation = VDLIST(vd)->generation;
 	vdlist_populate(vd, FALSE);
+	if (VDLIST(vd)->generation == generation) return;
 	vd->click_fd = vdlist_row_by_path(vd, clicked_path, nullptr);
 	if (FileData *fd = vdlist_row_by_path(vd, selected_path, nullptr))
 		{
@@ -434,6 +470,8 @@ void vdlist_destroy_cb(GtkWidget *widget, gpointer data)
 	widget_auto_scroll_stop(widget);
 	if (VDLIST(vd)->scroll_id) gtk_widget_remove_tick_callback(vd->view, VDLIST(vd)->scroll_id);
 
+	delete VDLIST(vd)->folders;
+	VDLIST(vd)->folders = nullptr;
 	g_clear_pointer(&VDLIST(vd)->labels, g_hash_table_unref);
 	g_clear_pointer(&VDLIST(vd)->buttons, g_hash_table_unref);
 	file_data_list_free(VDLIST(vd)->list);
@@ -565,6 +603,7 @@ void vdlist_rename_by_data(ViewDir *vd, FileData *fd)
 ViewDir *vdlist_new(ViewDir *vd)
 {
 	vd->info = g_new0(ViewDirInfoList, 1);
+	VDLIST(vd)->folders = new std::vector<FolderRow>;
 
 	vd->type = DIRVIEW_LIST;
 	VDLIST(vd)->box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);

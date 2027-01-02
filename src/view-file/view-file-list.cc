@@ -157,38 +157,38 @@ static void vflist_listview_mark_toggled_cb(GtkCellRendererToggle *cell, gchar *
  * misc
  *-----------------------------------------------------------------------------
  */
-struct ViewFileFindRowData {
-	const FileData *fd;
-	GtkTreeIter *iter;
-	bool found;
-};
-
 // Retained GtkTreeView APIs pending migration to GTK list models.
 #ifndef SHOW_ALL_DEPRECATED_WARNINGS
 G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 #endif
-static gboolean vflist_find_row_cb(GtkTreeModel *model, GtkTreePath *, GtkTreeIter *iter, gpointer data)
-{
-	FileData *fd;
-	gtk_tree_model_get(model, iter, FILE_COLUMN_POINTER, &fd, -1);
-
-	auto *find = static_cast<ViewFileFindRowData *>(data);
-	find->found = (fd == find->fd);
-
-	if (!find->found) return FALSE;
-
-	*find->iter = *iter;
-	return TRUE;
-}
-
 static bool vflist_find_row(const ViewFile *vf, const FileData *fd, GtkTreeIter *iter)
 {
-	ViewFileFindRowData data{ fd, iter, false };
+	return indexed_tree_store_find(gtk_tree_view_get_model(GTK_TREE_VIEW(vf->listview)), FILE_COLUMN_POINTER, fd, iter);
+}
 
-	GtkTreeModel *model = gtk_tree_view_get_model(GTK_TREE_VIEW(vf->listview));
-	gtk_tree_model_foreach(model, vflist_find_row_cb, &data);
+/** Forget the result of vflist_selected_files(). */
+static void vflist_selected_files_changed(ViewFile *vf)
+{
+	delete VFLIST(vf)->selected_files;
+	VFLIST(vf)->selected_files = nullptr;
+}
 
-	return data.found;
+/** The files of the selected rows, in the order of the rows. GTK visits all rows to find them. */
+static const std::vector<FileData *> &vflist_selected_files(const ViewFile *vf)
+{
+	auto *info = VFLIST(vf);
+	if (!info->selected_files)
+		{
+		info->selected_files = new std::vector<FileData *>;
+		gtk_tree_selection_selected_foreach(gtk_tree_view_get_selection(GTK_TREE_VIEW(vf->listview)),
+		                                    [](GtkTreeModel *model, GtkTreePath *, GtkTreeIter *iter, gpointer data)
+			{
+			FileData *fd;
+			gtk_tree_model_get(model, iter, FILE_COLUMN_POINTER, &fd, -1);
+			static_cast<std::vector<FileData *> *>(data)->push_back(fd);
+			}, info->selected_files);
+		}
+	return *info->selected_files;
 }
 
 FileData *vflist_find_data_by_coord(ViewFile *vf, gint x, gint y, GtkTreeIter *)
@@ -364,6 +364,7 @@ static void vflist_store_clear(ViewFile *vf, gboolean unlock_files)
 	vflist_store_remove_children(GTK_TREE_STORE(store), nullptr);
 	for (GtkWidget *view : {vf->listview, VFLIST(vf)->details_view}) gtk_tree_view_set_model(GTK_TREE_VIEW(view), store);
 	g_object_unref(store);
+	vflist_selected_files_changed(vf);
 	vflist_select_cancel(vf);
 }
 
@@ -826,12 +827,12 @@ static void vflist_select_image(ViewFile *vf, FileData *sel_fd)
 	cur_fd = layout_image_get_fd(vf->layout);
 	if (sel_fd == cur_fd) return; /* no change */
 
-	row = g_list_index(vf->list, sel_fd);
+	row = vf_list_position(vf, sel_fd);
 	/** @FIXME sidecar data */
 
 	if (options->image.enable_read_ahead && row >= 0)
 		{
-		if (row > g_list_index(vf->list, cur_fd) &&
+		if (row > vf_list_position(vf, cur_fd) &&
 		    static_cast<guint>(row + 1) < vf_count(vf))
 			{
 			read_ahead_fd = vf_index_get_data(vf, row + 1);
@@ -876,6 +877,7 @@ static gboolean vflist_select_cb(GtkTreeSelection *selection, GtkTreeModel *stor
 	auto vf = static_cast<ViewFile *>(data);
 	GtkTreeIter iter;
 
+	vflist_selected_files_changed(vf);
 	if (vf->preserve_selection && path_currently_selected) return FALSE;
 
 	if (!path_currently_selected && !VFLIST(vf)->select_cursor_locked &&
@@ -1026,7 +1028,7 @@ static void vflist_setup_iter(ViewFile *vf, GtkTreeStore *store, GtkTreeIter *it
 {
 	const time_t date = vflist_display_date(vf, fd);
 	const gchar *time = date ? text_from_time(date) : "";
-	const gchar *link = islink(fd->path) ? GQ_LINK_STR : "";
+	const gchar *link = file_data_is_link(fd) ? GQ_LINK_STR : "";
 	const gchar *disabled_grouping;
 	gboolean expanded = FALSE;
 	g_autofree gchar *star_rating = nullptr;
@@ -1097,7 +1099,7 @@ static void vflist_setup_iter(ViewFile *vf, GtkTreeStore *store, GtkTreeIter *it
  * for many rows in the middle of a long list takes minutes, so this works at the top of the list and
  * moves all rows to their places at once.
  */
-static void vflist_setup_iter_recursive(ViewFile *vf, GtkTreeStore *store, GtkTreeIter *parent_iter, GList *list, const std::unordered_set<FileData *> &selected, gboolean force)
+static void vflist_setup_iter_recursive(ViewFile *vf, GtkTreeStore *store, GtkTreeIter *parent_iter, GList *list, const std::unordered_set<FileData *> &selected, gboolean force, std::vector<GtkTreeIter> *changed = nullptr)
 {
 	struct Row
 	{
@@ -1196,7 +1198,8 @@ static void vflist_setup_iter_recursive(ViewFile *vf, GtkTreeStore *store, GtkTr
 		{
 		if (!row || (fd->version == row->version && !force)) continue;
 		vflist_setup_iter(vf, store, &row->iter, fd);
-		vflist_setup_iter_recursive(vf, store, &row->iter, fd->sidecar_files, selected, force);
+		if (changed) changed->push_back(row->iter);
+		vflist_setup_iter_recursive(vf, store, &row->iter, fd->sidecar_files, selected, force, changed);
 		}
 
 	GtkTreeSelection *selection = gtk_tree_view_get_selection(GTK_TREE_VIEW(vf->listview));
@@ -1207,7 +1210,8 @@ static void vflist_setup_iter_recursive(ViewFile *vf, GtkTreeStore *store, GtkTr
 
 		gtk_tree_store_prepend(store, &iter, parent_iter);
 		vflist_setup_iter(vf, store, &iter, file_data_ref(fd));
-		vflist_setup_iter_recursive(vf, store, &iter, fd->sidecar_files, selected, force);
+		if (changed) changed->push_back(iter);
+		vflist_setup_iter_recursive(vf, store, &iter, fd->sidecar_files, selected, force, changed);
 
 		/* grouped files - the same fd appears at a different level - select it again */
 		if (selected.count(fd)) gtk_tree_selection_select_iter(selection, &iter);
@@ -1223,6 +1227,7 @@ static void vflist_setup_iter_recursive(ViewFile *vf, GtkTreeStore *store, GtkTr
 		order.push_back(file.second ? num_added + file.second->position : added++);
 		}
 	if (!std::is_sorted(order.begin(), order.end())) gtk_tree_store_reorder(store, parent_iter, order.data());
+	vflist_selected_files_changed(vf);
 }
 
 void vflist_sort_set(ViewFile *vf, FileData::FileList::SortSettings settings)
@@ -1252,6 +1257,7 @@ void vflist_sort_set(ViewFile *vf, FileData::FileList::SortSettings settings)
 
 	vf->sort = settings;
 	vf->list = vf_filelist_sort(vf, vf->list);
+	vf_list_changed(vf);
 
 	std::vector<gint> new_order;
 	new_order.reserve(i);
@@ -1505,23 +1511,16 @@ G_GNUC_END_IGNORE_DEPRECATIONS
 
 gint vflist_index_by_fd(const ViewFile *vf, const FileData *fd)
 {
-	gint p = 0;
+	if (!fd) return -1;
 
-	for (const GList *work = vf->list; work; work = work->next)
-		{
-		auto list_fd = static_cast<FileData *>(work->data);
-		if (list_fd == fd) return p;
+	const gint position = vf_list_position(vf, fd);
+	if (position >= 0 || !fd->parent || !g_list_find(fd->parent->sidecar_files, fd)) return position;
 
-		/** @FIXME return the same index also for sidecars
-		   it is sufficient for next/prev navigation but it should be rewritten
-		   without using indexes at all
-		*/
-		if (g_list_find(list_fd->sidecar_files, fd)) return p;
-
-		p++;
-		}
-
-	return -1;
+	/** @FIXME return the same index also for sidecars
+	   it is sufficient for next/prev navigation but it should be rewritten
+	   without using indexes at all
+	*/
+	return vf_list_position(vf, fd->parent);
 }
 
 /*
@@ -1536,51 +1535,18 @@ G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 #endif
 bool vflist_is_selected(const ViewFile *vf, const FileData *fd)
 {
-	GtkTreeSelection *selection = gtk_tree_view_get_selection(GTK_TREE_VIEW(vf->listview));
-	GtkTreeModel *store;
-	g_autolist(GtkTreePath) slist = gtk_tree_selection_get_selected_rows(selection, &store);
-
-	for (GList *work = slist; work; work = work->next)
-		{
-		auto tpath = static_cast<GtkTreePath *>(work->data);
-		FileData *fd_n;
-		GtkTreeIter iter;
-
-		gtk_tree_model_get_iter(store, &iter, tpath);
-		gtk_tree_model_get(store, &iter, FILE_COLUMN_POINTER, &fd_n, -1);
-
-		if (fd_n == fd) return true;
-		}
-
-	return false;
+	const auto &selected = vflist_selected_files(vf);
+	return std::find(selected.begin(), selected.end(), fd) != selected.end();
 }
 
 guint vflist_selection_count(ViewFile *vf, gint64 *bytes)
 {
-	GtkTreeSelection *selection = gtk_tree_view_get_selection(GTK_TREE_VIEW(vf->listview));
-
+	const auto &selected = vflist_selected_files(vf);
 	if (bytes)
 		{
-		gint64 b = 0;
-
-		GtkTreeModel *store;
-		g_autolist(GtkTreePath) slist = gtk_tree_selection_get_selected_rows(selection, &store);
-
-		for (GList *work = slist; work; work = work->next)
-			{
-			auto tpath = static_cast<GtkTreePath *>(work->data);
-			GtkTreeIter iter;
-			gtk_tree_model_get_iter(store, &iter, tpath);
-
-			FileData *fd;
-			gtk_tree_model_get(store, &iter, FILE_COLUMN_POINTER, &fd, -1);
-			b += fd->size;
-			}
-
-		*bytes = b;
+		*bytes = std::accumulate(selected.begin(), selected.end(), gint64{0}, [](gint64 sum, const FileData *fd) { return sum + fd->size; });
 		}
-
-	return gtk_tree_selection_count_selected_rows(selection);
+	return selected.size();
 }
 
 GList *vflist_selection_get_list(ViewFile *vf)
@@ -1614,43 +1580,10 @@ GList *vflist_selection_get_list(ViewFile *vf)
 
 std::vector<int> vflist_selection_get_list_by_index(const ViewFile *vf)
 {
+	const auto &selected = vflist_selected_files(vf);
 	std::vector<int> list;
-
-	GtkTreeSelection *selection = gtk_tree_view_get_selection(GTK_TREE_VIEW(vf->listview));
-	GtkTreeModel *store;
-	g_autolist(GtkTreePath) slist = gtk_tree_selection_get_selected_rows(selection, &store);
-
-	if (!slist) return list;
-	std::unordered_map<FileData *, gint> indices;
-	indices.reserve(g_list_length(vf->list));
-	gint index = 0;
-	for (GList *work = vf->list; work; work = work->next)
-		{
-		indices.emplace(static_cast<FileData *>(work->data), index++);
-		}
-	list.reserve(g_list_length(slist));
-
-	struct SelectedIndices
-	{
-		const std::unordered_map<FileData *, gint> &indices;
-		GList *paths;
-		std::vector<int> &result;
-	};
-	SelectedIndices context{indices, slist, list};
-	// Walk the model once: looking up every selected path separately also walks
-	// GtkTreeStore's siblings repeatedly when many rows are selected.
-	gtk_tree_model_foreach(store, [](GtkTreeModel *model, GtkTreePath *path, GtkTreeIter *iter, gpointer data) -> gboolean
-		{
-		auto *selected = static_cast<SelectedIndices *>(data);
-		if (gtk_tree_path_compare(path, static_cast<GtkTreePath *>(selected->paths->data)) != 0) return FALSE;
-		FileData *fd;
-		gtk_tree_model_get(model, iter, FILE_COLUMN_POINTER, &fd, -1);
-		const auto position = selected->indices.find(fd);
-		selected->result.push_back(position == selected->indices.end() ? -1 : position->second);
-		selected->paths = selected->paths->next;
-		return selected->paths == nullptr;
-		}, &context);
-
+	list.reserve(selected.size());
+	for (const FileData *fd : selected) list.push_back(vf_list_position(vf, fd));
 	return list;
 }
 
@@ -2099,7 +2032,7 @@ G_GNUC_BEGIN_IGNORE_DEPRECATIONS
  * Measuring text is slow, so only the longest texts and some of those that may
  * use a taller font are measured.
  */
-static std::vector<std::string> vflist_sample_texts(GtkTreeModel *store, gint store_idx)
+static std::vector<std::string> vflist_sample_texts(GtkTreeModel *store, gint store_idx, const std::vector<GtkTreeIter> *rows)
 {
 	constexpr size_t sample_size = 32;
 
@@ -2111,7 +2044,7 @@ static std::vector<std::string> vflist_sample_texts(GtkTreeModel *store, gint st
 	};
 	Search search{store_idx, {}, {}};
 
-	gtk_tree_model_foreach(store, [](GtkTreeModel *store, GtkTreePath *, GtkTreeIter *iter, gpointer data) -> gboolean
+	const GtkTreeModelForeachFunc add = [](GtkTreeModel *store, GtkTreePath *, GtkTreeIter *iter, gpointer data) -> gboolean
 		{
 		auto *search = static_cast<Search *>(data);
 		g_autofree gchar *text = nullptr;
@@ -2142,7 +2075,15 @@ static std::vector<std::string> vflist_sample_texts(GtkTreeModel *store, gint st
 		if (!ascii && search->samples.size() < sample_size) search->samples.emplace_back(text);
 		search->widths.emplace_back(longest, *iter);
 		return FALSE;
-		}, &search);
+		};
+	if (rows)
+		{
+		for (GtkTreeIter iter : *rows) add(store, nullptr, &iter, &search);
+		}
+	else
+		{
+		gtk_tree_model_foreach(store, add, &search);
+		}
 
 	const size_t count = std::min(sample_size, search.widths.size());
 	std::partial_sort(search.widths.begin(), search.widths.begin() + count, search.widths.end(),
@@ -2193,7 +2134,7 @@ static void vflist_expander_width_update(ViewFile *vf)
  * @param fixed Prepare for rows of the same height, so that GTK does not need to measure each one
  * @returns The height needed for the text, or -1 if GTK measures the rows
  */
-static gint vflist_view_update_columns(ViewFile *vf, GtkTreeView *view, gboolean fixed)
+static gint vflist_view_update_columns(ViewFile *vf, GtkTreeView *view, gboolean fixed, const std::vector<GtkTreeIter> *rows)
 {
 	constexpr gint column_margin = 8;
 	GtkTreeModel *store = gtk_tree_view_get_model(view);
@@ -2219,7 +2160,7 @@ static gint vflist_view_update_columns(ViewFile *vf, GtkTreeView *view, gboolean
 		gtk_tree_view_column_set_sizing(column, GTK_TREE_VIEW_COLUMN_FIXED);
 		if (store_idx == FILE_COLUMN_EXPANDED || !gtk_tree_view_column_get_visible(column)) continue;
 
-		auto samples = vflist_sample_texts(store, store_idx);
+		auto samples = vflist_sample_texts(store, store_idx, rows);
 		// The ratings are read later.
 		if (store_idx == FILE_COLUMN_STAR_RATING || (store_idx == FILE_COLUMN_FORMATTED_WITH_STARS && vflist_is_multiline(vf)))
 			{
@@ -2243,7 +2184,9 @@ static gint vflist_view_update_columns(ViewFile *vf, GtkTreeView *view, gboolean
 		gint xpad;
 		gint ypad;
 		gtk_cell_renderer_get_padding(renderer, &xpad, &ypad);
-		gtk_tree_view_column_set_fixed_width(column, width + (2 * xpad) + column_margin);
+		width += (2 * xpad) + column_margin;
+		if (rows) width = std::max(width, gtk_tree_view_column_get_fixed_width(column));
+		gtk_tree_view_column_set_fixed_width(column, width);
 		row_height = std::max(row_height, height + (2 * ypad));
 		}
 
@@ -2273,21 +2216,53 @@ static void vflist_view_update_height(GtkTreeView *view, gint height)
 	gtk_tree_view_set_fixed_height_mode(view, fixed);
 }
 
-static void vflist_update_layout(ViewFile *vf)
+/** Everything except the rows that the sizes of the columns depend on */
+static std::string vflist_layout_key(ViewFile *vf)
+{
+	PangoContext *context = gtk_widget_get_pango_context(vf->listview);
+	g_autofree gchar *font = pango_font_description_to_string(pango_context_get_font_description(context));
+	std::string key = font;
+	key += ' ' + std::to_string(pango_cairo_context_get_resolution(context)) + ' ' + std::to_string(gtk_widget_get_realized(vf->listview));
+	key += ' ' + std::to_string(vf->collection != nullptr) + ' ' + std::to_string(VFLIST(vf)->thumbs_enabled) + ' ' + std::to_string(options->thumbnails.size.height) + ' ';
+	for (GtkWidget *view : {vf->listview, VFLIST(vf)->details_view})
+		{
+		g_autoptr(GList) columns = gtk_tree_view_get_columns(GTK_TREE_VIEW(view));
+		for (GList *work = columns; work; work = work->next) key += gtk_tree_view_column_get_visible(static_cast<GtkTreeViewColumn *>(work->data)) ? '1' : '0';
+		}
+	return key;
+}
+
+/** Measuring all rows takes long in a long list, so measure only these rows if the others were measured before. */
+static void vflist_update_layout_for_rows(ViewFile *vf, const std::vector<GtkTreeIter> *rows)
 {
 	GtkTreeIter iter;
 	if (!gtk_tree_model_get_iter_first(gtk_tree_view_get_model(GTK_TREE_VIEW(vf->listview)), &iter)) return;
 
+	const std::string key = vflist_layout_key(vf);
+	if (g_strcmp0(key.c_str(), VFLIST(vf)->layout_key) != 0 || (rows && 2 * rows->size() > vf_count(vf))) rows = nullptr;
+	g_free(VFLIST(vf)->layout_key);
+	VFLIST(vf)->layout_key = g_strdup(key.c_str());
+
 	// The notes in a collection can have any number of lines.
 	const gboolean fixed = !vf->collection;
-	auto *listview = GTK_TREE_VIEW(vf->listview);
-	auto *details_view = GTK_TREE_VIEW(VFLIST(vf)->details_view);
-	gint height = std::max(vflist_view_update_columns(vf, listview, fixed), vflist_view_update_columns(vf, details_view, fixed));
-	if (fixed && VFLIST(vf)->thumbs_enabled) height = std::max(height, options->thumbnails.size.height);
-	// The views scroll together, so their rows need the same height.
-	vflist_view_update_height(listview, height);
-	vflist_view_update_height(details_view, height);
+	if (!rows || (fixed && !rows->empty()))
+		{
+		auto *listview = GTK_TREE_VIEW(vf->listview);
+		auto *details_view = GTK_TREE_VIEW(VFLIST(vf)->details_view);
+		gint height = std::max(vflist_view_update_columns(vf, listview, fixed, rows), vflist_view_update_columns(vf, details_view, fixed, rows));
+		if (fixed && VFLIST(vf)->thumbs_enabled) height = std::max(height, options->thumbnails.size.height);
+		if (rows) height = std::max(height, VFLIST(vf)->row_height);
+		VFLIST(vf)->row_height = height;
+		// The views scroll together, so their rows need the same height.
+		vflist_view_update_height(listview, height);
+		vflist_view_update_height(details_view, height);
+		}
 	vflist_expander_width_update(vf);
+}
+
+static void vflist_update_layout(ViewFile *vf)
+{
+	vflist_update_layout_for_rows(vf, nullptr);
 }
 
 static void vflist_populate_view(ViewFile *vf, gboolean force)
@@ -2317,7 +2292,8 @@ static void vflist_populate_view(ViewFile *vf, gboolean force)
 
 	std::unordered_set<FileData *> selected_files;
 	for (GList *work = selected; work; work = work->next) selected_files.insert(static_cast<FileData *>(work->data));
-	vflist_setup_iter_recursive(vf, store, nullptr, vf->list, selected_files, force || thumb_size_changed);
+	std::vector<GtkTreeIter> changed;
+	vflist_setup_iter_recursive(vf, store, nullptr, vf->list, selected_files, force || thumb_size_changed, &changed);
 
 	if (selected && vflist_selection_count(vf) == 0)
 		{
@@ -2326,7 +2302,7 @@ static void vflist_populate_view(ViewFile *vf, gboolean force)
 		}
 
 	file_data_list_free(selected);
-	vflist_update_layout(vf);
+	vflist_update_layout_for_rows(vf, &changed);
 
 	vf_send_update(vf);
 	vf_thumb_update(vf);
@@ -2348,6 +2324,7 @@ gboolean vflist_refresh(ViewFile *vf)
 
 	old_list = vf->list;
 	vf->list = nullptr;
+	vf_list_changed(vf);
 
 	DEBUG_LOG(DebugCategory::UI, 2, "vflist_refresh: read dir"); // NOTRANSLATE: Diagnostic message.
 	if (vf->dir_fd || vf->collection)
@@ -2386,6 +2363,7 @@ gboolean vflist_refresh(ViewFile *vf)
 
 		DEBUG_LOG(DebugCategory::UI, 2, "vflist_refresh: sort"); // NOTRANSLATE: Diagnostic message.
 		vf->list = vf_filelist_sort(vf, vf->list);
+		vf_list_changed(vf);
 		}
 
 	DEBUG_LOG(DebugCategory::UI, 2, "vflist_refresh: populate view"); // NOTRANSLATE: Diagnostic message.
@@ -2561,6 +2539,7 @@ gboolean vflist_set_fd(ViewFile *vf, FileData *dir_fd)
 
 	file_data_list_free(vf->list);
 	vf->list = nullptr;
+	vf_list_changed(vf);
 
 	ret = vflist_refresh(vf);
 	gtk_tree_view_columns_autosize(GTK_TREE_VIEW(vf->listview));
@@ -2579,11 +2558,14 @@ void vflist_destroy_cb(ViewFile *vf)
 	vf_star_stop(vf);
 
 	file_data_list_free(vf->list);
+	vflist_selected_files_changed(vf);
+	g_free(VFLIST(vf)->layout_key);
 }
 
 static void vflist_selection_sync_cb(GtkTreeSelection *source, gpointer data)
 {
 	auto *vf = static_cast<ViewFile *>(data);
+	vflist_selected_files_changed(vf);
 	if (VFLIST(vf)->syncing_selection) return;
 
 	/* A selection batch has ended. */

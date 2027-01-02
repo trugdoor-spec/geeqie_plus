@@ -35,6 +35,8 @@
 #include <ctime>
 #include <fstream>
 #include <limits>
+#include <string>
+#include <unordered_set>
 #include <vector>
 
 #include <glib-object.h>
@@ -342,6 +344,7 @@ void FileData::set_path(const gchar *new_path)
 	g_assert(new_path /* && *new_path*/); /* view_dir_tree uses FileData with zero length path */
 	g_assert(context->file_data_pool);
 
+	link_state = FileLinkState::UNKNOWN;
 	g_free(path);
 
 	if (original_path)
@@ -1469,6 +1472,8 @@ GList *FileData::file_data_filter_file_filter_list(GList *list, const GRegex *fi
 {
 	GList *work;
 
+	if (filter && g_regex_get_pattern(filter)[0] == '\0') return list;
+
 	work = list;
 	while (work)
 		{
@@ -1523,6 +1528,9 @@ static gboolean file_data_filter_rating(FileData *fd, guint filter)
 GList *FileData::file_data_filter_class_list(GList *list, guint filter)
 {
 	GList *work;
+	constexpr guint all_classes = (1U << FILE_FORMAT_CLASSES) - 1;
+
+	if ((filter & all_classes) == all_classes) return list;
 
 	work = list;
 	while (work)
@@ -2899,17 +2907,45 @@ void FileData::file_data_send_notification(FileData *fd, NotifyType type)
 static GHashTable *file_data_monitor_pool = nullptr;
 static guint realtime_monitor_id = 0; /* event source id */
 
-static guint realtime_monitor_check_id = 0; /* event source id */
-static std::vector<FileData *> realtime_monitor_queue; /* not referenced, compared with the pool before use */
-
-/** Check some files. Each check reads from the disk, which can take long for many folders or a slow drive. */
-static gboolean realtime_monitor_check_cb(gpointer)
+/** Looks for changed files in a thread, because reading from a slow drive can take seconds for many folders. */
+struct RealtimeMonitorCheck
 {
-	const gint64 end = g_get_monotonic_time() + (5 * G_TIME_SPAN_MILLISECOND);
-	while (!realtime_monitor_queue.empty() && g_get_monotonic_time() < end)
+	struct File
+	{
+		FileData *monitored; /**< not referenced, compared with the pool before use */
+		std::string path;
+		struct stat expected;
+		glong mtime_nsec;
+		glong ctime_nsec;
+		bool missing;
+	};
+
+	std::vector<File> files;
+	std::unordered_set<FileData *> changed;
+};
+
+static bool realtime_monitor_running = false;
+
+static void realtime_monitor_add(std::vector<RealtimeMonitorCheck::File> &files, FileData *monitored, const FileData *fd)
+{
+	RealtimeMonitorCheck::File file{monitored, fd->path, {}, fd->mtime_nsec, fd->ctime_nsec, fd->missing != FALSE};
+	file.expected.st_size = fd->size;
+	file.expected.st_mtime = fd->date;
+	file.expected.st_ctime = fd->cdate;
+	file.expected.st_mode = fd->mode;
+	file.expected.st_dev = fd->device;
+	file.expected.st_ino = fd->inode;
+	files.push_back(std::move(file));
+
+	for (GList *work = fd->sidecar_files; work; work = work->next) realtime_monitor_add(files, monitored, static_cast<FileData *>(work->data));
+}
+
+static gboolean realtime_monitor_checked_cb(gpointer data)
+{
+	const auto *check = static_cast<RealtimeMonitorCheck *>(data);
+	realtime_monitor_running = false;
+	for (FileData *fd : check->changed)
 		{
-		FileData *fd = realtime_monitor_queue.back();
-		realtime_monitor_queue.pop_back();
 		if (!g_hash_table_contains(file_data_monitor_pool, fd)) continue;
 
 		::file_data_ref(fd);
@@ -2917,21 +2953,45 @@ static gboolean realtime_monitor_check_cb(gpointer)
 		DEBUG_LOG(DebugCategory::FILES, 3, "monitor %s", fd->path); // NOTRANSLATE: Diagnostic message.
 		::file_data_unref(fd);
 		}
-	if (!realtime_monitor_queue.empty()) return G_SOURCE_CONTINUE;
-
-	realtime_monitor_check_id = 0;
 	return G_SOURCE_REMOVE;
+}
+
+static gpointer realtime_monitor_thread(gpointer data)
+{
+	auto *check = static_cast<RealtimeMonitorCheck *>(data);
+	for (const auto &file : check->files)
+		{
+		struct stat st;
+		const bool found = stat_utf8(file.path.c_str(), &st);
+		if (found ? file.missing || st.st_size != file.expected.st_size ||
+		            st.st_mtime != file.expected.st_mtime || stat_mtime_nsec(st) != file.mtime_nsec ||
+		            st.st_ctime != file.expected.st_ctime || stat_ctime_nsec(st) != file.ctime_nsec ||
+		            st.st_mode != file.expected.st_mode ||
+		            st.st_dev != file.expected.st_dev || st.st_ino != file.expected.st_ino
+		          : !file.missing)
+			{
+			check->changed.insert(file.monitored);
+			}
+		}
+	g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, realtime_monitor_checked_cb, check, [](gpointer data)
+		{
+		delete static_cast<RealtimeMonitorCheck *>(data);
+		});
+	return nullptr;
 }
 
 static gboolean realtime_monitor_cb(gpointer)
 {
-	if (!options->update_on_time_change || realtime_monitor_check_id) return G_SOURCE_CONTINUE;
+	if (!options->update_on_time_change || realtime_monitor_running) return G_SOURCE_CONTINUE;
 
-	g_hash_table_foreach(file_data_monitor_pool, [](gpointer key, gpointer, gpointer)
+	auto *check = new RealtimeMonitorCheck;
+	g_hash_table_foreach(file_data_monitor_pool, [](gpointer key, gpointer, gpointer data)
 		{
-		realtime_monitor_queue.push_back(static_cast<FileData *>(key));
-		}, nullptr);
-	if (realtime_monitor_check_cb(nullptr)) realtime_monitor_check_id = g_idle_add(realtime_monitor_check_cb, nullptr);
+		auto *fd = static_cast<FileData *>(key);
+		realtime_monitor_add(static_cast<RealtimeMonitorCheck *>(data)->files, fd, fd->parent ? fd->parent : fd);
+		}, check);
+	realtime_monitor_running = true;
+	g_thread_unref(g_thread_new("monitor", realtime_monitor_thread, check)); // NOTRANSLATE: Thread name.
 	return G_SOURCE_CONTINUE;
 }
 

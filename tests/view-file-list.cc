@@ -301,6 +301,38 @@ TEST(FileList, StartupSelectionIsVisibleWithoutDetails)
 	check_startup_selection(false);
 }
 
+TEST(FileList, OutdatedListingDoesNotChangeKnownFiles)
+{
+	if (!options) options = conf_options_new();
+	filter_add_defaults();
+	filter_rebuild();
+	g_autofree gchar *folder = g_dir_make_tmp("geeqie-listing-XXXXXX", nullptr);
+	ASSERT_NE(folder, nullptr);
+	g_autofree gchar *path = g_build_filename(folder, "photo.jpg", nullptr);
+	ASSERT_TRUE(g_file_set_contents(path, "old", -1, nullptr));
+	const auto listing = FileData::FileList::scan(folder);
+	ASSERT_EQ(listing.entries.size(), 1);
+
+	ASSERT_TRUE(g_file_set_contents(path, "new contents", -1, nullptr));
+	FileDataRef known = FileData::new_simple(path);
+	const gint version = known->version;
+	FileDataRef dir = FileData::new_dir(folder);
+
+	g_autoptr(FileDataList) files = nullptr;
+	ASSERT_TRUE(FileData::FileList::read_list(dir, &files, nullptr, &listing));
+	ASSERT_EQ(g_list_length(files), 1);
+	EXPECT_EQ(files->data, static_cast<FileData *>(known));
+	EXPECT_EQ(known->size, 12);
+	EXPECT_EQ(known->version, version);
+
+	// A file that was deleted after the folder was read is left out.
+	g_remove(path);
+	g_autoptr(FileDataList) remaining = nullptr;
+	ASSERT_TRUE(FileData::FileList::read_list(dir, &remaining, nullptr, &listing));
+	EXPECT_EQ(remaining, nullptr);
+	g_rmdir(folder);
+}
+
 class RepeatedDelete : public testing::TestWithParam<std::tuple<FileViewType, bool>>
 {
 protected:

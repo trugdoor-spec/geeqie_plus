@@ -81,6 +81,9 @@ Geeqie.
 * Choosing a folder to move or copy to no longer freezes Geeqie when the folder contains thousands of files.
 * Opening a folder with tens of thousands of photos in subfolders, and leaving it again, no longer freezes Geeqie for minutes.
 * Closing one of several windows no longer makes Geeqie crash now and then.
+* Browsing long lists of photos no longer feels sluggish. Showing the next photo walked through the whole list many times.
+* Folders on slow or network drives are read in the background, so the window keeps responding meanwhile.
+* Renaming a file in the file list can no longer crash Geeqie when the edit box closes.
 
 The changes are on the
 [feature/random-sort](https://github.com/trugdoor-spec/geeqie_plus/commits/feature/random-sort)

@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -109,9 +110,60 @@ void vf_sort_set(ViewFile *vf, FileData::FileList::SortSettings settings)
  *-----------------------------------------------------------------------------
  */
 
+/** Positions in ViewFile::list, which would otherwise be read from its start for each of many requests per image */
+struct ViewFileIndex
+{
+	const GList *list = nullptr;
+	std::vector<FileData *> files;
+	std::unordered_map<const FileData *, gint> positions;
+	gint64 bytes = 0;
+};
+
+static const ViewFileIndex &vf_list_index(const ViewFile *vf)
+{
+	auto *index = vf->index;
+	if (!index)
+		{
+		index = new ViewFileIndex;
+		const_cast<ViewFile *>(vf)->index = index;
+		}
+	else if (index->list == vf->list)
+		{
+		return *index;
+		}
+
+	*index = {};
+	index->list = vf->list;
+	const guint count = g_list_length(vf->list);
+	index->files.reserve(count);
+	index->positions.reserve(count);
+	for (GList *work = vf->list; work; work = work->next)
+		{
+		auto *fd = static_cast<FileData *>(work->data);
+		index->positions.emplace(fd, static_cast<gint>(index->files.size()));
+		index->files.push_back(fd);
+		index->bytes += fd->size;
+		}
+	return *index;
+}
+
+void vf_list_changed(ViewFile *vf)
+{
+	delete vf->index;
+	vf->index = nullptr;
+}
+
+gint vf_list_position(const ViewFile *vf, const FileData *fd)
+{
+	const auto &positions = vf_list_index(vf).positions;
+	const auto found = positions.find(fd);
+	return found == positions.end() ? -1 : found->second;
+}
+
 FileData *vf_index_get_data(ViewFile *vf, gint row)
 {
-	return static_cast<FileData *>(g_list_nth_data(vf->list, row));
+	const auto &files = vf_list_index(vf).files;
+	return row >= 0 && static_cast<size_t>(row) < files.size() ? files[row] : nullptr;
 }
 
 gint vf_index_by_fd(ViewFile *vf, FileData *fd)
@@ -130,24 +182,9 @@ gint vf_index_by_fd(ViewFile *vf, FileData *fd)
 
 guint vf_count(ViewFile *vf, gint64 *bytes)
 {
-	if (bytes)
-		{
-		gint64 b = 0;
-		GList *work;
-
-		work = vf->list;
-		while (work)
-			{
-			auto fd = static_cast<FileData *>(work->data);
-			work = work->next;
-
-			b += fd->size;
-			}
-
-		*bytes = b;
-		}
-
-	return g_list_length(vf->list);
+	const ViewFileIndex &index = vf_list_index(vf);
+	if (bytes) *bytes = index.bytes;
+	return index.files.size();
 }
 
 GList *vf_get_list(ViewFile *vf)
@@ -1949,7 +1986,7 @@ gboolean vf_read_source(ViewFile *vf, GList **list)
 	*list = nullptr;
 	if (vf->source == FileViewSource::DIRECTORY)
 		{
-		const gboolean result = vf->dir_fd ? filelist_read(vf->dir_fd, list, nullptr) : TRUE;
+		const gboolean result = vf->dir_fd ? FileData::FileList::read_list(vf->dir_fd, list, nullptr, vf_subfolders_root_listing(vf)) : TRUE;
 		for (GList *work = *list; work;)
 			{
 			GList *next = work->next;
@@ -2183,6 +2220,7 @@ static void vf_destroy_cb(GtkWidget *, gpointer data)
 		}
 	vf_collection_release(vf);
 	file_data_unref(vf->dir_fd);
+	vf_list_changed(vf);
 	g_free(vf->info);
 	g_free(vf);
 }

@@ -24,6 +24,10 @@
 
 #include <memory>
 #include <mutex>
+#include <string>
+#include <vector>
+
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <gdk-pixbuf/gdk-pixbuf.h>
@@ -189,6 +193,12 @@ struct FileDataDebugInfo {
 };
 #endif
 
+enum class FileLinkState {
+	UNKNOWN,
+	NO,
+	YES
+};
+
 class FileData {
 private:
 	FileData() = delete;
@@ -229,6 +239,7 @@ public:
 	ino_t inode;
 	mode_t mode; /**< this is needed at least for notification in view_dir because it is preserved after the file/directory is deleted */
 	gint sidecar_priority;
+	FileLinkState link_state; /**< see file_data_is_link() */
 
 	guint marks; /**< each bit represents one mark */
 	guint valid_marks; /**< zero bit means that the corresponding mark needs to be reread */
@@ -475,7 +486,26 @@ class FileData::FileList
 	static gint sort_compare_filedata_full(const FileData *fa, const FileData *fb, SortType method, gboolean ascend);
 	static GList *sort(GList *list, SortSettings settings);
 
-	static gboolean read_list(FileData *dir_fd, GList **files, GList **dirs);
+	/** What the file system reports about a folder. It can be read in any thread, unlike FileData. */
+	struct Listing
+	{
+		struct Entry
+		{
+			std::string path; /**< in the encoding of file names */
+			struct stat attributes;
+			bool is_link;
+			bool too_large; /**< attributes are unknown */
+		};
+
+		int error = 0; /**< errno */
+		std::vector<Entry> entries;
+	};
+
+	/** Read a folder without creating FileDatas, which waits for the drive. Can be called in any thread. */
+	static Listing scan(const gchar *dir_path, gboolean follow_symlinks = TRUE);
+
+	/** @param listing The result of scan() for dir_fd, or nullptr to read the folder now */
+	static gboolean read_list(FileData *dir_fd, GList **files, GList **dirs, const Listing *listing = nullptr);
 	static gboolean read_list_lstat(FileData *dir_fd, GList **files, GList **dirs);
 	static gboolean read_list_lstat_all(FileData *dir_fd, GList **files, GList **dirs);
 	/** Group an owned list using the same sidecar rules as read_list(). */
@@ -495,7 +525,7 @@ class FileData::FileList
     protected:
 	static GList *filter_out_sidecars(GList *flist);
 	static gboolean is_hidden_file(const gchar *filepath);
-	static gboolean read_list_real(const gchar *dir_path, GList **files, GList **dirs, gboolean follow_symlinks);
+	static gboolean read_list_real(const gchar *dir_path, GList **files, GList **dirs, gboolean follow_symlinks, const Listing *listing = nullptr);
 	static gboolean read_list_real_all(const gchar *dir_path, GList **files, GList **dirs, gboolean follow_symlinks);
 	static gint sort_file_cb(gconstpointer a, gconstpointer b, gpointer data);
 	static gint sort_path_cb(gconstpointer a, gconstpointer b);
@@ -513,6 +543,8 @@ FileData *file_data_new_group(const gchar *path_utf8);
 FileData *file_data_new_no_grouping(const gchar *path_utf8);
 
 FileData *file_data_new_dir(const gchar *path_utf8);
+/** Whether the file is a symbolic link. This is known without reading from the drive if its folder was listed. */
+gboolean file_data_is_link(FileData *fd);
 
 FileData *file_data_new_simple(const gchar *path_utf8);
 
